@@ -123,11 +123,18 @@ def _app_targets(text: str) -> list[str]:
 
 
 def _all_app_aliases() -> dict[str, tuple[str, ...]]:
-    # Built-in aliases stay reserved for the system-directory launcher. An
-    # untrusted shortcut named "Блокнот" must not replace this trusted target.
+    discovered = catalog.aliases()
+    if platform.system() == 'Linux':
+        # A discovered XDG app may have the same name as a Windows built-in.
+        # Keep the built-in's unavailable response only for unmatched aliases.
+        installed = {alias.casefold() for aliases in discovered.values() for alias in aliases}
+        fallbacks = {key: tuple(alias for alias in aliases if alias.casefold() not in installed)
+                     for key, aliases in APP_ALIASES.items()}
+        return {**discovered, **fallbacks}
+    # Windows built-in aliases stay reserved for the system-directory launcher.
     reserved = {alias.casefold() for aliases in APP_ALIASES.values() for alias in aliases}
     discovered = {key: tuple(alias for alias in aliases if alias.casefold() not in reserved)
-                  for key, aliases in catalog.aliases().items()}
+                  for key, aliases in discovered.items()}
     return {**discovered, **APP_ALIASES}
 
 
