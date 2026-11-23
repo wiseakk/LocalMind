@@ -8,6 +8,8 @@ LocalMind is a Russian-language desktop assistant. It answers through a local mo
 
 ![LocalMind's home screen with a chat composer, microphone and conversation history](docs/screenshots/home.png)
 
+[Short recording of a real local chat and permission screen](docs/screenshots/first-run-demo.gif) · [First-run testing guide](docs/FIRST_RUN_TEST.md)
+
 | Try | What to expect |
 | --- | --- |
 | **Ask out loud** | Whisper transcribes the recording. Check the draft before sending and listen to Silero if voice resources are configured. [Voice settings](docs/screenshots/voice.png) |
