@@ -166,7 +166,7 @@ def test_partial_resume_requires_valid_suffix_and_checks_full_hash(isolated, mon
         requests.append(kwargs['headers'])
         return Response([b'def'], 206, {'Content-Range': 'bytes 3-5/6', 'Content-Length': '3'})
 
-    monkeypatch.setattr(setup.httpx, 'stream', stream)
+    monkeypatch.setattr(setup, '_remote_stream', stream)
     assert transfer(isolated, asset()).read_bytes() == b'abcdef'
     assert requests == [{'Accept-Encoding': 'identity', 'Range': 'bytes=3-'}]
     assert not partial.exists()
@@ -176,7 +176,7 @@ def test_ignored_range_overwrites_instead_of_appending(isolated, monkeypatch):
     target = setup.MODELS / 'whisper/small/model.bin'
     target.parent.mkdir(parents=True)
     setup._partial_path(target).write_bytes(b'abc')
-    monkeypatch.setattr(setup.httpx, 'stream', lambda *a, **kw: Response([b'abcdef']))
+    monkeypatch.setattr(setup, '_remote_stream', lambda *a, **kw: Response([b'abcdef']))
     assert transfer(isolated, asset()).read_bytes() == b'abcdef'
 
 
@@ -191,7 +191,7 @@ def test_invalid_range_never_changes_saved_prefix_or_publishes(isolated, monkeyp
     target.parent.mkdir(parents=True)
     partial = setup._partial_path(target)
     partial.write_bytes(b'abc')
-    monkeypatch.setattr(setup.httpx, 'stream', lambda *a, **kw: Response([b'def'], 206, headers))
+    monkeypatch.setattr(setup, '_remote_stream', lambda *a, **kw: Response([b'def'], 206, headers))
     with pytest.raises(ValueError):
         transfer(isolated, asset())
     assert partial.read_bytes() == b'abc'
@@ -206,14 +206,14 @@ def test_cancel_preserves_prefix_for_an_explicit_resume(isolated, monkeypatch):
         cancel.set()
         yield b'def'
 
-    monkeypatch.setattr(setup.httpx, 'stream', lambda *a, **kw: Response(chunks()))
+    monkeypatch.setattr(setup, '_remote_stream', lambda *a, **kw: Response(chunks()))
     with pytest.raises(InterruptedError):
         transfer(isolated, asset(), cancel)
     target = setup.MODELS / 'whisper/small/model.bin'
     assert setup._partial_path(target).read_bytes() == b'abc'
     assert not target.exists()
     setup.store.update('one', status='cancelled')
-    monkeypatch.setattr(setup.httpx, 'stream', lambda *a, **kw: Response([b'def'], 206, {'Content-Range': 'bytes 3-5/6'}))
+    monkeypatch.setattr(setup, '_remote_stream', lambda *a, **kw: Response([b'def'], 206, {'Content-Range': 'bytes 3-5/6'}))
     cancel.clear()
     # Reuse the same helper job after an explicit retry.
     setup._download_asset('one', asset(), target, cancel, 0, 6)
@@ -224,7 +224,7 @@ def test_wrong_hash_is_removed_without_replacing_existing_file(isolated, monkeyp
     target = setup.MODELS / 'whisper/small/model.bin'
     target.parent.mkdir(parents=True)
     target.write_bytes(b'previous file')
-    monkeypatch.setattr(setup.httpx, 'stream', lambda *a, **kw: Response([b'xxxxxx']))
+    monkeypatch.setattr(setup, '_remote_stream', lambda *a, **kw: Response([b'xxxxxx']))
     with pytest.raises(ValueError, match='Контрольная сумма'):
         transfer(isolated, asset())
     assert target.read_bytes() == b'previous file'
@@ -235,7 +235,7 @@ def test_complete_verified_partial_is_published_without_network(isolated, monkey
     target = setup.MODELS / 'whisper/small/model.bin'
     target.parent.mkdir(parents=True)
     setup._partial_path(target).write_bytes(b'abcdef')
-    monkeypatch.setattr(setup.httpx, 'stream', lambda *a, **kw: pytest.fail('complete bytes fetched twice'))
+    monkeypatch.setattr(setup, '_remote_stream', lambda *a, **kw: pytest.fail('complete bytes fetched twice'))
     assert transfer(isolated, asset()).read_bytes() == b'abcdef'
 
 
@@ -250,7 +250,7 @@ def test_downloads_overlap_but_inference_probes_are_serial_and_independently_can
     specs[0]['url'] += '/asr'
     specs[1]['url'] += '/tts'
 
-    def response(method, url, **kwargs):
+    def response(url, **kwargs):
         def chunks():
             downloaded.wait(timeout=2)
             yield b'abcdef' if url.endswith('/asr') else b'voice!'
@@ -262,7 +262,7 @@ def test_downloads_overlap_but_inference_probes_are_serial_and_independently_can
         assert release_probe.wait(2)
         return SimpleNamespace(returncode=0)
 
-    monkeypatch.setattr(setup.httpx, 'stream', response)
+    monkeypatch.setattr(setup, '_remote_stream', response)
     monkeypatch.setattr(setup, '_run_probe', probe)
     first = setup.start('asr')
     second = setup.start('tts')
@@ -289,7 +289,7 @@ def test_installed_verified_resource_does_not_download_or_probe_again(isolated, 
     target.write_bytes(b'abcdef')
     setup.atomic_json(setup.PRIVATE / 'asr-verified.json', {
         'manifest': setup.manifest_digest(), 'files': setup.signatures([spec])})
-    monkeypatch.setattr(setup.httpx, 'stream', lambda *a, **kw: pytest.fail('installed resource downloaded again'))
+    monkeypatch.setattr(setup, '_remote_stream', lambda *a, **kw: pytest.fail('installed resource downloaded again'))
     monkeypatch.setattr(setup, '_run_probe', lambda *a, **kw: pytest.fail('ready resource loaded again'))
     job = setup.start('asr')
     wait_job(job['id'], 'succeeded')
@@ -322,7 +322,7 @@ def test_full_journal_disk_terminates_worker_and_allows_retry_after_space_restor
             return Response([b'def'], 206, {'Content-Range': 'bytes 3-5/6'})
         return Response([b'abc', b'def'])
 
-    monkeypatch.setattr(setup.httpx, 'stream', response)
+    monkeypatch.setattr(setup, '_remote_stream', response)
     first = setup.start('asr')
     wait_job(first['id'], 'failed')
     # Wait for the worker's finally block, then prove the row is terminal even
@@ -349,3 +349,26 @@ def test_full_journal_disk_terminates_worker_and_allows_retry_after_space_restor
     restored = JobStore(journal.path)
     assert restored.snapshot(first['id'])['status'] == 'failed'
     assert restored.snapshot(retry['id'])['status'] == 'succeeded'
+
+
+def test_transport_retry_resumes_from_last_written_chunk(isolated, monkeypatch):
+    ranges = []
+
+    def interrupted():
+        yield b'abc'
+        raise setup.httpx.ReadTimeout('fixture connection stall')
+
+    def stream(url, headers, **_):
+        ranges.append(headers.get('Range'))
+        if len(ranges) == 1:
+            return Response(interrupted())
+        return Response([b'def'], 206, {'Content-Range': 'bytes 3-5/6', 'Content-Length': '3'})
+
+    monkeypatch.setattr(setup, '_remote_stream', stream)
+    setup.store.insert({'id': 'retry', 'kind': 'asr', 'status': 'starting'})
+    spec = asset()
+    target = setup.MODELS / spec['path']
+    target.parent.mkdir(parents=True)
+    setup._download_retry('retry', spec, target, threading.Event(), 0, spec['bytes'])
+    assert ranges == [None, 'bytes=3-']
+    assert target.read_bytes() == b'abcdef'

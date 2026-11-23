@@ -1,6 +1,6 @@
 """Declared, hash-pinned online/offline assets; no caller-controlled URLs/paths."""
 import hashlib
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import json
 import os
 from pathlib import Path
@@ -95,7 +95,8 @@ def status():
             source_info.update({'download_bytes': sum(a['bytes'] for a in assets),
                            'import_files': [{'name': Path(a['path']).name, 'bytes': a['bytes']} for a in assets],
                            'mirror_configured': mirror is not None,
-                           'mirror_type': mirror['type'] if mirror else None})
+                           'mirror_type': mirror['type'] if mirror else None,
+                           'mirror_fingerprint': mirror['fingerprint'] if mirror else None})
         rows.append({'kind': kind, 'profile': profile if kind == 'asr' else None,
                      'required': kind != 'asr' or profile == default_stt_profile(),
                      'model': ASR_PROFILES[profile] if kind == 'asr' else 'Silero · xenia', 'state': state,
@@ -135,7 +136,7 @@ def start(kind, profile='balanced', *, source='huggingface', fingerprint=None, i
         raise ValueError('Неизвестный ресурс.')
     assets = assets_for(kind, profile)
     source = asr_sources.MIRROR_SOURCES.get(source, source)
-    if (source not in ('huggingface', 'yandex', 'direct_https', 'local') or kind != 'asr' and source != 'huggingface'
+    if (source not in ('huggingface', 'yandex', 'direct_https', 'verified_files', 'local') or kind != 'asr' and source != 'huggingface'
             or source == 'local' and (incoming is None or mode not in ('zip', 'directory'))):
         raise ValueError('Неизвестный источник голосового ресурса.')
     mirror = None
@@ -154,7 +155,7 @@ def start(kind, profile='balanced', *, source='huggingface', fingerprint=None, i
            'status': 'starting', 'completed': 0, 'total': 0, 'error': None, 'layers': {},
            'created_at': time.time(), 'resumable': True}
     if kind == 'asr':
-        job.update(asr_source=source, resumable=source in ('huggingface', 'direct_https'))
+        job.update(asr_source=source, resumable=source in ('huggingface', 'direct_https', 'verified_files'))
         if mirror:
             job.update(mirror_fingerprint=fingerprint, total=mirror['bytes'])
     with _lock:
@@ -244,6 +245,39 @@ def _partial_path(target):
     return ordinary_tree(target.with_suffix(target.suffix + '.partial'))
 
 
+@contextmanager
+def _remote_stream(url, headers, *, verified_mirror=False):
+    def check(request):
+        address = request.url
+        if address.scheme != 'https' or address.userinfo or address.port not in (None, 443):
+            raise asr_sources.ASRSourceError('Источник перенаправил загрузку на недопустимый адрес.')
+        if verified_mirror and not (
+            address.host == 'huffingface.co' or re.fullmatch(r'n[0-9]{1,3}\.huffingface\.co', address.host)
+        ):
+            raise asr_sources.ASRSourceError('Зеркало перенаправило загрузку за пределы проверенного сервиса.')
+
+    with httpx.Client(timeout=httpx.Timeout(10, connect=5), trust_env=False,
+                      follow_redirects=True, max_redirects=4, event_hooks={'request': [check]}) as client:
+        with client.stream('GET', url, headers=headers) as response:
+            yield response
+
+
+def _download_retry(key, asset, target, cancel, completed, total):
+    for attempt in range(3):
+        try:
+            return _download_asset(key, asset, target, cancel, completed, total)
+        except (httpx.TransportError, httpx.HTTPStatusError, _ShortResponse) as exc:
+            retryable = not isinstance(exc, httpx.HTTPStatusError) or (
+                exc.response.status_code in (408, 429, 500, 502, 503, 504)
+            )
+            if cancel.is_set():
+                raise InterruptedError() from exc
+            if not retryable or attempt == 2:
+                raise
+            if cancel.wait(.4 * (attempt + 1)):
+                raise InterruptedError() from exc
+
+
 def _download_asset(key, asset, target, cancel, completed, total):
     """Resume a pinned asset; an unverified partial is never a ready model.
 
@@ -272,8 +306,7 @@ def _download_asset(key, asset, target, cancel, completed, total):
         headers = {'Accept-Encoding': 'identity'}
         if offset:
             headers['Range'] = 'bytes=' + str(offset) + '-'
-        context = httpx.stream('GET', asset['url'], headers=headers,
-            timeout=httpx.Timeout(30, connect=5, read=5), follow_redirects=True, trust_env=False)
+        context = _remote_stream(asset['url'], headers=headers, verified_mirror=asset.get('verified_mirror', False))
     try:
         with context as source:
             with _lock:
@@ -318,7 +351,7 @@ def _download_asset(key, asset, target, cancel, completed, total):
                 os.fsync(output.fileno())
             if count != expected:
                 # A truncated response can be resumed; no publication or probe.
-                raise OSError('Загрузка ресурса прервана до получения всех байтов.')
+                raise _ShortResponse('Загрузка ресурса прервана до получения всех байтов.')
             if file_digest(partial, cancel) != asset['sha256']:
                 raise _InvalidPartial('Контрольная сумма ресурса не совпадает.')
             if cancel.is_set():
@@ -332,6 +365,10 @@ def _download_asset(key, asset, target, cancel, completed, total):
             _sources.pop(key, None)
         if partial.is_file() and partial.stat().st_size == 0:
             partial.unlink()
+
+
+class _ShortResponse(OSError):
+    pass
 
 
 class _InvalidPartial(ValueError):
@@ -472,12 +509,13 @@ def _install_import(key, profile, cancel, assets, source, mirror, incoming, mode
 
 
 def _remote_unavailable(exc):
-    return isinstance(exc, httpx.RequestError) or isinstance(exc, httpx.HTTPStatusError) and (
+    return isinstance(exc, (httpx.RequestError, _ShortResponse)) or isinstance(exc, httpx.HTTPStatusError) and (
         exc.response.status_code in (401, 403, 404, 408, 429, 451) or exc.response.status_code >= 500)
 
 
 def _cancel_message(source):
     return {
+        'verified_files': 'Загрузка прервана. Нажмите «Повторить»: загруженная часть сохранена.',
         'huggingface': 'Загрузка прервана. Нажмите «Повторить»: загруженная часть сохранена.',
         'local': 'Подготовка отменена. Для локального импорта выберите файл или папку снова.',
         'yandex': 'Загрузка отменена. Повтор начнёт скачивание архива заново.',
@@ -521,7 +559,7 @@ def _prepare(key, kind, cancel, profile='balanced', *, source='huggingface', mir
                 needed += max(0, asset['bytes'] - retained) if retained <= asset['bytes'] else asset['bytes']
                 pending.append((asset, target))
         # Installed, verified resources do not require space for another copy.
-        if pending and source != 'huggingface':
+        if pending and source not in ('huggingface', 'verified_files'):
             _install_import(key, profile, cancel, assets, source, mirror, incoming, mode)
             return
         if pending and shutil.disk_usage(MODELS).free < needed + 100 * 1048576:
@@ -533,7 +571,10 @@ def _prepare(key, kind, cancel, profile='balanced', *, source='huggingface', mir
             if asset['path'] in pending_paths:
                 target = ordinary_tree(MODELS / asset['path'])
                 target.parent.mkdir(parents=True, exist_ok=True)
-                _download_asset(key, asset, target, cancel, completed, total)
+                if source == 'verified_files':
+                    url = asset['url'].replace('https://huggingface.co/', 'https://huffingface.co/', 1)
+                    asset = {**asset, 'url': url, 'verified_mirror': True}
+                _download_retry(key, asset, target, cancel, completed, total)
             completed += asset['bytes']
             store.update(key, completed=completed, total=total)
         if cancel.is_set():
@@ -566,7 +607,11 @@ def _prepare(key, kind, cancel, profile='balanced', *, source='huggingface', mir
         fallback = None
         if kind == 'asr' and source == 'huggingface' and _remote_unavailable(exc):
             fallback = mirror_offer(profile)
-            error['message'] = 'Hugging Face недоступен. Можно импортировать ZIP или папку с моделью.'
+            error['message'] = ('Hugging Face недоступен. Выберите проверенное зеркало или повторите загрузку.'
+                                if fallback and fallback['type'] == 'verified_files' else
+                                'Hugging Face недоступен. Можно импортировать ZIP или папку с моделью.')
+        elif source == 'verified_files' and _remote_unavailable(exc):
+            error['message'] = 'Проверенное зеркало недоступно. Повторите загрузку или выберите ZIP.'
         elif source in asr_sources.MIRROR_SOURCES.values() and _remote_unavailable(exc):
             label = 'HTTPS-зеркало недоступно.' if source == 'direct_https' else 'Яндекс Диск недоступен.'
             error['message'] = label + ' Повторите попытку или импортируйте ZIP или папку с моделью.'

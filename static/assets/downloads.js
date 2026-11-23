@@ -66,16 +66,16 @@
         if(retryStates.includes(job.status)&&job.asr_source!=='local')action('Повторить','retry');
         const mirrorType=job.asr_mirror?.type||'yandex_disk';
         if(job.status==='failed'&&job.asr_source==='huggingface'&&job.asr_mirror?.fingerprint&&
-            ['yandex_disk','direct_https'].includes(mirrorType)){
+            ['yandex_disk','direct_https','verified_files'].includes(mirrorType)){
           const alternative=document.createElement('button');alternative.className='secondary';
           const direct=mirrorType==='direct_https';
-          alternative.textContent=(direct?'Скачать с HTTPS-зеркала':'Скачать с Яндекс Диска')+
+          alternative.textContent=(mirrorType==='verified_files'?'Скачать с проверенного зеркала':direct?'Скачать с HTTPS-зеркала':'Скачать с Яндекс Диска')+
             (job.asr_mirror.bytes?' · '+size(job.asr_mirror.bytes):'');
           alternative.onclick=async()=>{
             alternative.disabled=true;
             try{
               const r=await fetch('/api/setup/voice',{method:'POST',headers:{'Content-Type':'application/json','X-LocalMind-Key':$('key').value},
-                body:JSON.stringify({kind:'asr',profile:job.profile,source:direct?'direct_https':'yandex',fingerprint:job.asr_mirror.fingerprint})});
+                body:JSON.stringify({kind:'asr',profile:job.profile,source:mirrorType==='verified_files'?'verified_files':direct?'direct_https':'yandex',fingerprint:job.asr_mirror.fingerprint})});
               const result=await r.json();
               if(!r.ok)throw Error(result.detail||'Зеркало недоступно');
               await resumePolling();

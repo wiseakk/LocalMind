@@ -149,7 +149,7 @@ def retry_pull(job_id: str):
             from .resource_setup import start
             if job.get('asr_source') == 'local':
                 raise ValueError('Выберите файл или папку снова.')
-            if job.get('asr_source') in ('yandex', 'direct_https'):
+            if job.get('asr_source') in ('yandex', 'direct_https', 'verified_files'):
                 return start('asr', job['profile'], source=job['asr_source'], fingerprint=job['mirror_fingerprint'])
             return start(job['kind'], **({'profile': job['profile']} if job.get('profile') else {}))
         if job.get('kind') == 'llm_offline':

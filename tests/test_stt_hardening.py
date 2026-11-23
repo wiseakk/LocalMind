@@ -161,7 +161,7 @@ def test_shared_small_verification_and_manifest_upgrade_do_not_delete_models(tmp
     monkeypatch.setattr(resource_setup, 'store', JobStore())
     monkeypatch.setattr(resource_setup, '_controls', {})
     monkeypatch.setattr(resource_setup, '_run_probe', lambda *a, **k: SimpleNamespace(returncode=0))
-    monkeypatch.setattr(resource_setup.httpx, 'stream', lambda *a, **k: pytest.fail('Verified files must not download'))
+    monkeypatch.setattr(resource_setup, '_remote_stream', lambda *a, **k: pytest.fail('Verified files must not download'))
     resource_setup.store.insert({'id': 'prepare', 'status': 'verifying'})
     resource_setup._prepare('prepare', 'asr', resource_setup.threading.Event(), 'cpu-fast')
     rows = resource_setup.status()

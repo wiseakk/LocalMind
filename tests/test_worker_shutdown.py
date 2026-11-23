@@ -159,7 +159,7 @@ def test_setup_shutdown_closes_download_without_deleting_existing_models(tmp_pat
             entered.set()
             assert closed.wait(2)
             yield payload
-    monkeypatch.setattr(resource_setup.httpx, 'stream', lambda *a, **k: Response())
+    monkeypatch.setattr(resource_setup, '_remote_stream', lambda *a, **k: Response())
     job = resource_setup.start('asr', 'cpu-fast')
     assert entered.wait(1)
     resource_setup.stop_all()

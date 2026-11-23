@@ -23,7 +23,8 @@ DOWNLOAD_HOSTS = {'downloader.disk.yandex.ru', 'downloader.disk.yandex.net',
 CHUNK = 1024 * 1024
 TEXT_ASSETS = {'config.json', 'tokenizer.json', 'vocabulary.txt'}
 MAX_ZIP_TEXT = 8 * CHUNK
-MIRROR_SOURCES = {'yandex_disk': 'yandex', 'direct_https': 'direct_https'}
+MIRROR_SOURCES = {'yandex_disk': 'yandex', 'direct_https': 'direct_https',
+                  'verified_files': 'verified_files'}
 
 
 class ASRSourceError(ValueError):
@@ -69,8 +70,17 @@ def mirror_for(model, assets):
         row = json.loads(path.read_text(encoding='utf-8')).get(model)
         if not isinstance(row, dict):
             return None
-        url, digest, size = row['url'], row['sha256'], row.get('bytes')
         kind = row.get('type', 'yandex_disk')
+        if kind == 'verified_files':
+            if row.get('origin') != 'huffingface.co' or not assets or any(
+                urlsplit(asset['url']).netloc != 'huggingface.co' or not asset['url'].startswith('https://')
+                for asset in assets
+            ):
+                return None
+            expected = [(asset['url'], asset['bytes'], asset['sha256']) for asset in assets]
+            return {'type': kind, 'bytes': sum(asset['bytes'] for asset in assets),
+                    'fingerprint': hashlib.sha256(json.dumps([row['origin'], expected]).encode()).hexdigest()}
+        url, digest, size = row['url'], row['sha256'], row.get('bytes')
         if kind == 'direct_https':
             _direct_url(url)
         elif kind == 'yandex_disk':

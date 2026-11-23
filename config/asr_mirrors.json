@@ -1,1 +1,10 @@
-{}
+{
+  "small": {
+    "type": "verified_files",
+    "origin": "huffingface.co"
+  },
+  "medium": {
+    "type": "verified_files",
+    "origin": "huffingface.co"
+  }
+}

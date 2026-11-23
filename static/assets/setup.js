@@ -70,9 +70,20 @@
       paragraph('Не установлены библиотеки: '+row.missing_dependencies.join(', ')+'.',card);
     }
     if(kind==='asr'&&row?.state!=='ready'){
-      const mirror=row?.mirror_type==='direct_https'?'прямое HTTPS-зеркало':'зеркало Яндекс Диска';
+      const mirror=row?.mirror_type==='verified_files'?'проверенное зеркало Huffing Face':row?.mirror_type==='direct_https'?'прямое HTTPS-зеркало':'зеркало Яндекс Диска';
       if(row?.download_bytes)paragraph('Hugging Face · '+(row.download_bytes/1048576).toFixed(1)+' МиБ. '+
         (row.mirror_configured?'При ошибке сети можно выбрать '+mirror+'.':'Зеркало не настроено.'),card);
+      if(row?.mirror_type==='verified_files'&&row.mirror_fingerprint){
+        const alternate=button('Скачать с проверенного зеркала',async()=>{
+          alternate.disabled=true;
+          try{
+            await api('/voice',{kind,profile:selected,source:'verified_files',fingerprint:row.mirror_fingerprint});
+            poll();
+          }catch(e){paragraph(e.message,card);}
+          finally{alternate.disabled=false;}
+        });
+        card.append(alternate);
+      }
       if(row&&row.state!=='dependency_missing')addAsrImport(card,row,selected,root===content);
     }
     if(row?.state!=='ready'){
