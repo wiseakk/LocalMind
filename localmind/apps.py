@@ -963,9 +963,12 @@ class AppCatalog:
                      'launch_type': item.launch_type, 'launch_id': item.launch_id, 'icon': item.icon}
                     for item in sorted(self._entries.values(), key=lambda item: item.name.casefold())]
 
-    def aliases(self) -> dict[str, tuple[str, ...]]:
+    def ensure_discovered(self):
         if not self._refreshed:
             self.refresh()
+
+    def aliases(self) -> dict[str, tuple[str, ...]]:
+        self.ensure_discovered()
         with self._lock:
             # Steam games use the client executable as a transport. Its aliases
             # must resolve to the client, while games keep their own labels.

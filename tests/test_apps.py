@@ -429,3 +429,19 @@ def test_native_shortcuts_can_be_parsed_without_launching():
     target, arguments = apps._read_shortcut(paths[0])
     assert isinstance(target, str)
     assert isinstance(arguments, str)
+
+
+def test_first_catalog_view_discovers_once(tmp_path):
+    calls = []
+
+    def provider():
+        calls.append(True)
+        return [source(target)]
+
+    target = make_exe(tmp_path / 'editor.exe')
+    catalog = apps.AppCatalog(provider)
+    assert catalog.entries() == []
+    catalog.ensure_discovered()
+    assert len(catalog.entries()) == 1
+    catalog.ensure_discovered()
+    assert calls == [True]

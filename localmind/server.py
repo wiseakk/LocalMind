@@ -787,6 +787,7 @@ def cancel_speech(data: SpeechCancelRequest, x_localmind_key: Annotated[str | No
 @app.get('/api/apps')
 def apps(x_localmind_key:Annotated[str | None,Header()]=None):
     authorize(x_localmind_key)
+    catalog.ensure_discovered()
     return {'apps':catalog.entries(), 'statistics': catalog.statistics()}
 
 @app.post('/api/apps/refresh')
