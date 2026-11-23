@@ -975,6 +975,14 @@ class AppCatalog:
             return {key: (normalize_name(item.name), key) if item.launch_type == 'steam' else item.aliases
                     for key, item in self._entries.items()}
 
+    def linux_calculator_id(self):
+        """Only the known system Calculator may use the reserved aliases."""
+        with self._lock:
+            return next((key for key, entry in self._entries.items() if (
+                entry.launch_type == 'linux' and entry.launch_id == 'org.gnome.Calculator.desktop'
+                and entry.target == Path('/usr/bin/gnome-calculator')
+            )), None)
+
     def resolve_alias(self, name: str) -> list[str]:
         normalized = normalize_name(name)
         return [key for key, aliases in self.aliases().items() if normalized in aliases]

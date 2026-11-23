@@ -123,19 +123,16 @@ def _app_targets(text: str) -> list[str]:
 
 
 def _all_app_aliases() -> dict[str, tuple[str, ...]]:
-    discovered = catalog.aliases()
-    if platform.system() == 'Linux':
-        # A discovered XDG app may have the same name as a Windows built-in.
-        # Keep the built-in's unavailable response only for unmatched aliases.
-        installed = {alias.casefold() for aliases in discovered.values() for alias in aliases}
-        fallbacks = {key: tuple(alias for alias in aliases if alias.casefold() not in installed)
-                     for key, aliases in APP_ALIASES.items()}
-        return {**discovered, **fallbacks}
-    # Windows built-in aliases stay reserved for the system-directory launcher.
+    # A shortcut named "Блокнот" or "Калькулятор" cannot reserve that name.
     reserved = {alias.casefold() for aliases in APP_ALIASES.values() for alias in aliases}
     discovered = {key: tuple(alias for alias in aliases if alias.casefold() not in reserved)
-                  for key, aliases in discovered.items()}
-    return {**discovered, **APP_ALIASES}
+                  for key, aliases in catalog.aliases().items()}
+    builtins = dict(APP_ALIASES)
+    if platform.system() == 'Linux':
+        calculator = catalog.linux_calculator_id()
+        if calculator in discovered:
+            discovered[calculator] = (*discovered[calculator], *builtins.pop('calculator'))
+    return {**discovered, **builtins}
 
 
 def _device_targets(text: str) -> list[str]:

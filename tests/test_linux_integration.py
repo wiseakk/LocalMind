@@ -88,6 +88,7 @@ def test_discovered_linux_calculator_takes_its_exact_name(monkeypatch):
     from localmind import agent
 
     monkeypatch.setattr(agent.catalog, 'aliases', lambda: {'app-linux-calc': ('калькулятор',)})
+    monkeypatch.setattr(agent.catalog, 'linux_calculator_id', lambda: 'app-linux-calc')
     result = agent.assess_action('Открой калькулятор')
     assert result.grant is not None
     assert result.grant.arguments == {'app': 'app-linux-calc'}
