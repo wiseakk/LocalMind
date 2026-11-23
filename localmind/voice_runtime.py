@@ -78,8 +78,7 @@ def install(cancel, run):
             result = run([sys.executable, '-I', '-m', 'pip', '--isolated', '--disable-pip-version-check',
                           'install', '--no-cache-dir', '--timeout', '20', '--retries', '2',
                           '--only-binary=:all:', '--no-deps', '--require-hashes',
-                          '--index-url', 'https://pypi.org/simple', '--extra-index-url',
-                          'https://download.pytorch.org/whl/cpu', '--target', str(stage),
+                          '--index-url', 'https://pypi.org/simple', '--target', str(stage),
                           '-r', str(ordinary_tree(LOCK))], environment({**os.environ, 'TMPDIR': directory}), 900)
             if result.returncode:
                 raise VoiceRuntimeError('Не удалось скачать проверенные библиотеки голоса. Проверьте интернет и нажмите «Повторить».')
