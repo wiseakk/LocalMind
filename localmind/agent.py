@@ -356,7 +356,7 @@ def open_app(app: str) -> ActionResult:
 def close_app(app: str) -> ActionResult:
     """Refuse close until a safely addressable window handle is available."""
 
-    if app not in _all_app_aliases():
+    if app not in APP_ALIASES and app not in _all_app_aliases():
         return refused('close_app', app, 'Приложение не разрешено.')
     return refused('close_app', app, (
         'Безопасное автоматическое закрытие недоступно: LocalMind не может '
