@@ -1,4 +1,5 @@
 """GUI setup shares the same authenticated loopback boundary as chat."""
+import sys
 import asyncio
 from pathlib import Path
 import shutil
@@ -48,7 +49,7 @@ def setup_status():
     from .ollama_runtime import runtime
     from .hardware import hardware_status
     return {**product, 'voice': resource_setup.status(), 'ollama': ollama, 'engine': runtime.status(),
-            'engine_external': runtime.external_only,
+            'engine_external': runtime.external_only, 'engine_system': sys.platform == 'linux' and not runtime.external_only,
             'model_storage': runtime.model_stores(),
             'hardware': hardware_status(), 'model_disk': disk_status(), 'offline_model': offline_model,
             'offline_disk': disk_status() if offline_model else None,
@@ -74,8 +75,10 @@ def select_engine_storage(data: ModelStoreSelection):
     from .agent import _inference_slot
     def select():
         with _inference_slot(), downloads.lock:
-            if any(job['status'] in ('starting', 'downloading', 'verifying', 'cancelling') for job in downloads.snapshot()):
-                raise ValueError('Дождитесь завершения или отмены загрузок перед сменой каталога моделей.')
+            if any(job.get('kind') in ('llm', 'llm_offline')
+                   and job.get('status') in ('starting', 'queued', 'downloading', 'verifying', 'cancelling')
+                   for job in downloads.snapshot()):
+                raise ValueError('Дождитесь завершения или отмены загрузок нейросети перед сменой её каталога.')
             return runtime.select_store(data.store_id, data.fingerprint)
     return setup_operation(select)
 

@@ -24,7 +24,9 @@ def model_download_lock(root, model):
 @contextmanager
 def resource_download_lock(root, resource):
     """Silero voices share one file, so they also share one OS lock."""
-    if resource == 'silero:ru':
+    if resource == 'voice-runtime:cpu':
+        path = ordinary_tree(root / '.voice-runtime.setup.lock')
+    elif resource == 'silero:ru':
         path = ordinary_tree(root / 'silero' / '.ru.setup.lock')
     elif resource in ('whisper:small', 'whisper:medium', 'whisper:large-v3-turbo', 'whisper:large-v3'):
         path = ordinary_tree(root / 'whisper' / ('.' + resource.split(':')[1] + '.setup.lock'))

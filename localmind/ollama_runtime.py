@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import stat
 import subprocess
 import sys
 from threading import Event, RLock, Thread
@@ -166,7 +167,14 @@ class OllamaRuntime:
 
     def _executable(self):
         if sys.platform == 'linux':
-            raise RuntimeFailure('Запустите локальный Ollama (ollama serve) и нажмите «Повторить».')
+            try:
+                path = ordinary_tree(Path('/usr/bin/ollama'))
+                info = path.stat()
+                if stat.S_ISREG(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022 and os.access(path, os.X_OK):
+                    return path
+            except (OSError, ValueError):
+                pass
+            raise RuntimeFailure('Системный Ollama отсутствует или его права изменились. Восстановите пакет и нажмите «Повторить».')
         if os.name != 'nt':
             raise RuntimeFailure('Встроенный движок поставляется для Windows x64.')
         index = ordinary_tree(self.bundle / 'runtime-manifest.json')
@@ -241,7 +249,7 @@ class OllamaRuntime:
             OLLAMA_MODELS=str(self.models), OLLAMA_NOPRUNE='1', OLLAMA_DEBUG='false', OLLAMA_KEEP_ALIVE='300',
             USERPROFILE=str(home), HOME=str(home))
         self._set(state='starting', owned=True, message='Запускаем встроенный движок…')
-        child = self.popen([str(executable), 'serve'], cwd=str(self.bundle), env=environment, shell=False,
+        child = self.popen([str(executable), 'serve'], cwd=str(executable.parent), env=environment, shell=False,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         with self.lock:
@@ -292,4 +300,6 @@ class OllamaRuntime:
         self._set(state='stopped', owned=False, message='Движок LocalMind остановлен.')
 
 
-runtime = OllamaRuntime(external_only=sys.platform == 'linux')
+# Packaged Linux uses only the executable installed by pacman. Source builds
+# continue to connect to the developer's external daemon.
+runtime = OllamaRuntime(external_only=sys.platform == 'linux' and not (APP_ROOT / 'voice-cpu-wheels.lock').is_file())

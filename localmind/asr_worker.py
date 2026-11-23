@@ -16,6 +16,7 @@ from threading import Thread
 import time
 import uuid
 
+from . import voice_runtime
 from .paths import python_runtime
 from .speech_worker import WarmSpeechWorker, SpeechWorkerError, ROOT
 from .voice_diagnostics import normalize_stt_payload
@@ -59,7 +60,7 @@ class WarmASRWorker(WarmSpeechWorker):
             if self.closing:
                 raise SpeechWorkerError('cancelled')
             self.process = subprocess.Popen([str(python_runtime()), '-m', 'localmind.stt_worker', profile],
-                cwd=ROOT, env=environment, shell=False, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                cwd=ROOT, env=voice_runtime.environment(environment), shell=False, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         self.voice = profile
         self.reader = Thread(target=self._read, args=(self.process.stdout, self.replies),

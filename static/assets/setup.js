@@ -63,8 +63,12 @@
     const row=kind==='asr'?data?.voice?.find(v=>v.kind==='asr'&&v.profile===selected):resource(kind);
     const card=document.createElement('article');card.className='model-card';
     paragraph((kind==='asr'?'Распознавание речи · '+(row?.model||(selected==='gpu-quality'?'medium':'small')):'Озвучка · Silero xenia')+
-      ' — '+(labels[row?.state]||'Состояние ресурса не подтверждено'),card);
-    if(row?.missing_dependencies?.length)paragraph('Не установлены библиотеки: '+row.missing_dependencies.join(', ')+'.',card);
+      ' — '+(row?.runtime_installable?'Требуется подготовка':labels[row?.state]||'Состояние ресурса не подтверждено'),card);
+    if(row?.runtime_installable){
+      paragraph('При подготовке LocalMind скачает проверенные библиотеки голоса в профиль. Для установки нужен интернет и 3 ГиБ свободного места.',card);
+    }else if(row?.missing_dependencies?.length){
+      paragraph('Не установлены библиотеки: '+row.missing_dependencies.join(', ')+'.',card);
+    }
     if(kind==='asr'&&row?.state!=='ready'){
       const mirror=row?.mirror_type==='direct_https'?'прямое HTTPS-зеркало':'зеркало Яндекс Диска';
       if(row?.download_bytes)paragraph('Hugging Face · '+(row.download_bytes/1048576).toFixed(1)+' МиБ. '+
@@ -72,14 +76,14 @@
       if(row&&row.state!=='dependency_missing')addAsrImport(card,row,selected,root===content);
     }
     if(row?.state!=='ready'){
-      const b=button(row?.state==='unverified'?'Проверить модель':kind==='asr'?'Скачать Whisper':'Подготовить озвучку',async()=>{
+      const b=button(row?.runtime_installable?'Подготовить библиотеки и голос':row?.state==='unverified'?'Проверить модель':kind==='asr'?'Скачать Whisper':'Подготовить озвучку',async()=>{
         b.disabled=true;error.hidden=true;
         try{
           await api('/voice',{kind,...(kind==='asr'?{profile:selected}:{})});
           poll();
           paragraph('Задача запущена. Прогресс и отмена доступны в «Загрузках».',card);
         }catch(e){paragraph(e.message,card);}finally{b.disabled=false;}
-      });b.disabled=row?.state==='dependency_missing';card.append(b);
+      });b.disabled=row?.state==='dependency_missing'&&!row?.runtime_installable;card.append(b);
     }
     root.append(card);
   }
@@ -170,10 +174,15 @@
       poll();
       if(profile==='gpu-quality')paragraph('При выборе Medium загрузка Small не требуется. Недоступность CUDA не отменяет возможность запуска на CPU.');
     }
-    if(step===2){resourceCard('tts');checkbox(' Подготовить голос позже',skipTTS,v=>{skipTTS=v;saveProgress();});paragraph('Silero xenia работает на CPU. Уже проверенный голос повторно не загружается.');}
+    if(step===2){
+      resourceCard('tts');checkbox(' Подготовить голос позже',skipTTS,v=>{skipTTS=v;saveProgress();});
+      paragraph('Silero xenia работает на CPU. Уже проверенный голос повторно не загружается.');
+      const jobs=document.createElement('div');jobs.id='setupTtsJobs';jobs.setAttribute('aria-live','polite');content.append(jobs);poll();
+    }
     if(step===3){
       const ollama=data?.ollama;
-      paragraph(data?.engine_external?'LocalMind подключается к локальному Ollama. Модели сохраняет сам сервис Ollama.':
+      paragraph(data?.engine_external?'LocalMind подключается к уже запущенному локальному Ollama. Моделями управляет сам сервис.':
+        data?.engine_system?'LocalMind проверяет системный Ollama и запускает свой локальный процесс, если порт свободен.':
         'Движок Ollama входит в установщик LocalMind. Отдельно скачивать или устанавливать Ollama не нужно.');
       paragraph(ollama?.state==='ready'?(ollama.active_verified?'Нейросеть проверена и готова: '+ollama.active:'Движок работает. Выберите модель и проверьте её коротким запросом.'):(ollama?.message||'Проверяем встроенный движок…'));
       if(data?.engine)paragraph(data.engine.message);
@@ -227,6 +236,8 @@
       if(data?.offline_model)offlineCard();
     }
     if(step===4){
+      if(resources().some(r=>!r.skip&&resource(r.kind)?.runtime_installable))
+        paragraph('Библиотеки голоса будут скачаны один раз, в профиль LocalMind. Нужны интернет и 3 ГиБ свободного места.');
       paragraph('Загрузки разных ресурсов выполняются параллельно. Проверки моделей идут по очереди. Уже готовые файлы сохраняются.');
       const start=button('Подготовить выбранные ресурсы',async()=>{
         start.disabled=true;error.hidden=true;
@@ -259,10 +270,10 @@
       try{const r=await fetch('/api/downloads',{headers:{'X-LocalMind-Key':$('key').value}});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Загрузки недоступны');
         const target=downloadTarget();
         if(!target)return;
-        const jobs=(d.jobs||[]).filter(job=>!target.profile||job.kind==='asr'&&
-          (job.profile==='gpu-quality')===(target.profile==='gpu-quality'));
+        const jobs=(d.jobs||[]).filter(job=>(!target.kind||job.kind===target.kind)&&(!target.profile||job.kind==='asr'&&
+          (job.profile==='gpu-quality')===(target.profile==='gpu-quality')));
         window.localmindDownloads?.renderInto(target.root,jobs);
-        const finished=jobs.filter(job=>job.kind==='asr'&&job.status==='succeeded'&&!reportedAsrJobs.has(job.id));
+        const finished=jobs.filter(job=>(job.kind==='asr'||job.kind==='tts')&&job.status==='succeeded'&&!reportedAsrJobs.has(job.id));
         if(finished.length&&!activeImport){
           finished.forEach(job=>reportedAsrJobs.add(job.id));
           await load();
@@ -275,6 +286,7 @@
   function downloadTarget(){
     if(dialog.open){
       if(step===1)return {root:$('setupAsrJobs'),profile};
+      if(step===2)return {root:$('setupTtsJobs'),kind:'tts'};
       if(step===3)return {root:$('setupModelJobs')};
       if(step===4)return {root:$('setupJobs')};
     }

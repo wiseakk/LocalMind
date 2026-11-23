@@ -21,6 +21,7 @@ def verify(package: Path, source: Path) -> None:
     for name in ("start.py", "requirements.txt", "requirements-voice.txt"):
         payload[f"{root}/{name}"] = source / name
     payload.update({
+        f"{root}/voice-cpu-wheels.lock": source / "installer/linux/voice-cpu-wheels.lock",
         "usr/bin/localmind": source / "installer/linux/localmind",
         "usr/share/applications/localmind.desktop": source / "installer/linux/localmind.desktop",
         "usr/share/icons/hicolor/256x256/apps/localmind.png": source / "static/assets/localmind.png",

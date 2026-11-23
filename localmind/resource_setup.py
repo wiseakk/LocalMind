@@ -1,7 +1,6 @@
 """Declared, hash-pinned online/offline assets; no caller-controlled URLs/paths."""
 import hashlib
 from contextlib import ExitStack
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -16,7 +15,7 @@ from .paths import APP_ROOT, MODELS, PRIVATE, atomic_json, ordinary_tree, python
 from .download_store import store, ACTIVE, resource_key
 from .voice_diagnostics import MESSAGES, classify_voice_error
 from .resource_lock import resource_download_lock, ResourceBusyError
-from . import asr_sources
+from . import asr_sources, voice_runtime
 
 MANIFEST = json.loads((APP_ROOT / 'config/voice_resources.json').read_text(encoding='utf-8'))
 _controls = {}
@@ -28,6 +27,7 @@ _lock = threading.Lock()
 # Downloads never hold this slot. Only the bounded native load/synthesis probe
 # uses it; independent downloads can continue while a probe waits or runs.
 _probe_slot = threading.Lock()
+_runtime_slot = threading.Lock()
 ASR_PROFILES = {'cpu-fast': 'small', 'balanced': 'small', 'gpu-quality': 'medium'}
 
 
@@ -49,15 +49,7 @@ def verification_key(kind, profile='balanced'):
 
 def missing_dependencies(kind):
     modules = ('faster_whisper', 'av', 'ctranslate2') if kind == 'asr' else ('torch', 'numpy')
-    missing = []
-    for name in modules:
-        try:
-            if importlib.util.find_spec(name) is not None:
-                continue
-        except (ImportError, ValueError):
-            pass
-        missing.append(name)
-    return missing
+    return [name for name in modules if not voice_runtime.has_module(name)]
 
 
 def dependencies(kind):
@@ -97,6 +89,7 @@ def status():
         source_info = {}
         if state == 'dependency_missing':
             source_info['missing_dependencies'] = missing_dependencies(kind)
+            source_info['runtime_installable'] = voice_runtime.supported()
         if kind == 'asr':
             mirror = asr_sources.mirror_for(ASR_PROFILES[profile], assets)
             source_info.update({'download_bytes': sum(a['bytes'] for a in assets),
@@ -151,7 +144,7 @@ def start(kind, profile='balanced', *, source='huggingface', fingerprint=None, i
         if (not mirror or asr_sources.MIRROR_SOURCES[mirror['type']] != source
                 or mirror['fingerprint'] != fingerprint):
             raise ValueError('Зеркало не настроено или изменилось. Повторите проверку источника.')
-    if not dependencies(kind):
+    if not dependencies(kind) and not voice_runtime.supported():
         missing = ', '.join(missing_dependencies(kind))
         raise ValueError(f'Не установлены библиотеки голоса: {missing or "отсутствует голосовой runtime"}. Восстановите пакет LocalMind.')
     key, cancel = uuid.uuid4().hex, threading.Event()
@@ -368,21 +361,24 @@ def _serial_probe(key, kind, cancel, profile, stage=None):
 
 
 def _run_probe(key, kind, cancel, profile, stage=None):
-    # Publish ownership under the same lock that closes admission. Shutdown
-    # cannot miss a just-started native process or allow a later one to start.
+    command = [str(python_runtime()), '-m', 'localmind.resource_worker', kind, profile]
+    if stage is not None:
+        command.append(stage.name)
+    return _run_owned(key, cancel, command, voice_runtime.environment(), 180)
+
+
+def _run_owned(key, cancel, command, environment, timeout):
+    # Register ownership under the same lock that closes admission.
     with _lock:
         if _closing or cancel.is_set():
             raise InterruptedError()
-        command = [str(python_runtime()), '-m', 'localmind.resource_worker', kind, profile]
-        if stage is not None:
-            command.append(stage.name)
         process = subprocess.Popen(command,
             cwd=APP_ROOT, shell=False, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            env=environment, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         _probes[key] = process
     try:
         try:
-            output, _ = process.communicate(timeout=180)
+            output, _ = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             _stop_probe(process)
             process.communicate(timeout=5)
@@ -496,6 +492,18 @@ def _prepare(key, kind, cancel, profile='balanced', *, source='huggingface', mir
         if cancel.is_set():
             raise InterruptedError()
         locks.enter_context(resource_download_lock(MODELS, resource_key({'id': key, 'kind': kind, 'profile': profile})))
+        if voice_runtime.supported() and not dependencies(kind):
+            store.update(key, status='starting', phase='voice_runtime')
+            # Independent voice jobs share installation; the second waits for the first.
+            while not _runtime_slot.acquire(timeout=.2):
+                if cancel.is_set():
+                    raise InterruptedError()
+            try:
+                if not dependencies(kind):
+                    voice_runtime.install(cancel, lambda *args: _run_owned(key, cancel, *args))
+            finally:
+                _runtime_slot.release()
+            store.update(key, phase=None)
         assets = assets_for(kind, profile)
         total, completed = sum(a['bytes'] for a in assets), 0
         MODELS.mkdir(parents=True, exist_ok=True)
@@ -540,7 +548,7 @@ def _prepare(key, kind, cancel, profile='balanced', *, source='huggingface', mir
             _mark_ready(key, kind, profile, assets)
     except InterruptedError:
         store.terminal_failure(key, status='cancelled', error=_cancel_message(source))
-    except ResourceBusyError as exc:
+    except (ResourceBusyError, voice_runtime.VoiceRuntimeError) as exc:
         store.terminal_failure(key, error=str(exc))
     except Exception as exc:
         if cancel.is_set():

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, is_dataclass
-import importlib.util
 import inspect
 import gc
 import io
@@ -71,6 +70,7 @@ VOICES = {
     'chatterbox-v3-ru': {'label': 'Chatterbox Multilingual V3 · экспериментальный', 'license': 'MIT', 'engine': 'chatterbox'},
 }
 from .paths import MODELS, python_runtime
+from . import voice_runtime
 _operation = threading.BoundedSemaphore(1)
 _temporary_directory = tempfile.TemporaryDirectory
 _pronunciation_logger = logging.getLogger('localmind.pronunciation')
@@ -84,10 +84,7 @@ class VoiceError(Exception):
 
 
 def _installed(module: str) -> bool:
-    try:
-        return importlib.util.find_spec(module) is not None
-    except (ImportError, ValueError):
-        return False
+    return voice_runtime.has_module(module)
 
 
 def _stt_ready(profile: str) -> bool:
@@ -152,7 +149,7 @@ def _run_worker(kind: str, selection: str, data: bytes, suffix: str) -> tuple[di
             command = [str(python_runtime()), '-m', 'localmind.voice', '_worker', kind, selection, str(source), str(result), str(audio)]
             environment = {**os.environ, 'HF_HUB_OFFLINE': '1', 'HF_HUB_DISABLE_TELEMETRY': '1', 'DO_NOT_TRACK': '1'}
             try:
-                subprocess.run(command, shell=False, cwd=ROOT, env=environment, stdin=subprocess.DEVNULL,
+                subprocess.run(command, shell=False, cwd=ROOT, env=voice_runtime.environment(environment), stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                timeout=WORKER_TIMEOUT_SECONDS, check=True,
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))

@@ -37,7 +37,7 @@
       const card=document.createElement('article');card.className='model-card';card.dataset.downloadId=job.id;
       const title=document.createElement('h3');title.textContent=job.display_name||job.model;
       if(job.model==='localmind-offline:1.0'&&!job.display_name)title.textContent='Лёгкая резервная/тестовая модель · Qwen 2.5 0.5B';
-      const text=document.createElement('p');text.textContent=(names[job.status]||'Состояние неизвестно')+(job.error?' · '+job.error:'');
+      const text=document.createElement('p');text.textContent=(job.phase==='voice_runtime'&&activeStates.includes(job.status)?'Устанавливаем библиотеки голоса':names[job.status]||'Состояние неизвестно')+(job.error?' · '+job.error:'');
       const destination=document.createElement('p');destination.className='mini';destination.textContent='Куда: '+(job.destination||'хранилище Ollama · расположение не подтверждено');
       const progress=document.createElement('progress');progress.setAttribute('aria-label','Подготовлено байтов модели');
       if(job.total>0){progress.max=job.total;progress.value=Math.min(job.completed||0,job.total);}

@@ -18,6 +18,7 @@ from threading import Lock, Thread
 import uuid
 import wave
 
+from . import voice_runtime
 from .paths import APP_ROOT as ROOT, DATA_ROOT, python_runtime
 MAX_FRAME = 17 * 1024 * 1024
 TIMEOUT = 120
@@ -216,7 +217,7 @@ class WarmSpeechWorker:
             if self.closing or self.cancelled:
                 raise SpeechWorkerError('cancelled')
             self.process = subprocess.Popen([str(interpreter(voice)), '-m', 'localmind.tts_worker', voice],
-                cwd=ROOT, env=env, shell=False, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                cwd=ROOT, env=voice_runtime.environment(env), shell=False, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         self.voice = voice
         self.reader = Thread(target=self._read, args=(self.process.stdout, self.replies), daemon=True,

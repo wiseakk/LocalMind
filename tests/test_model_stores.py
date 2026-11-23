@@ -161,8 +161,22 @@ def test_storage_selection_rejects_unreviewed_path_and_active_pull(monkeypatch):
         setup_routes.ModelStoreSelection(store_id='a'*24, fingerprint='b'*64, path='C:/unreviewed')
     select = Mock()
     monkeypatch.setattr(runtime, 'select_store', select)
-    monkeypatch.setattr(downloads, 'snapshot', lambda: [{'status': 'downloading'}])
+    monkeypatch.setattr(downloads, 'snapshot', lambda: [{'kind': 'llm', 'status': 'downloading'}])
     with pytest.raises(HTTPException) as error:
         setup_routes.select_engine_storage(setup_routes.ModelStoreSelection(store_id='a'*24, fingerprint='b'*64))
     assert error.value.status_code == 409
     select.assert_not_called()
+
+
+def test_storage_selection_allows_voice_preparation(monkeypatch):
+    from localmind import setup_routes
+    from localmind.ollama_runtime import runtime
+    from localmind.model_catalog import downloads
+
+    select = Mock(return_value={'state': 'checking'})
+    monkeypatch.setattr(runtime, 'select_store', select)
+    monkeypatch.setattr(downloads, 'snapshot', lambda: [{'kind': 'asr', 'status': 'downloading'}])
+    assert setup_routes.select_engine_storage(
+        setup_routes.ModelStoreSelection(store_id='a'*24, fingerprint='b'*64)
+    ) == {'state': 'checking'}
+    select.assert_called_once_with('a'*24, 'b'*64)

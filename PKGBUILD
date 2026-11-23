@@ -1,16 +1,15 @@
 # Local build from a LocalMind source checkout on CachyOS / Arch.
 pkgname=localmind
 pkgver=1.0.0rc3
-pkgrel=5
+pkgrel=6
 pkgdesc='Local, offline-capable desktop AI assistant'
 arch=('x86_64')
 url='https://github.com/wiseakk/LocalMind'
 license=('MIT' 'Apache-2.0' 'OFL-1.1')
 depends=('python>=3.14' 'python<3.15' 'python-fastapi' 'uvicorn' 'python-httpx' 'python-dotenv'
          'python-python-multipart' 'python-pypdf' 'python-pillow' 'python-psutil'
-         'python-nvidia-ml-py' 'pyside6' 'qt6-webengine' 'qt6-wayland')
-optdepends=('ollama: local language model server'
-            'ollama-cuda: local language model server with NVIDIA acceleration'
+         'python-nvidia-ml-py' 'pyside6' 'qt6-webengine' 'qt6-wayland' 'python-pip' 'ollama')
+optdepends=('ollama-cuda: NVIDIA acceleration for Ollama'
             'pipewire-pulse: microphone and playback through Qt WebEngine'
             'wireplumber: PipeWire session manager'
             'libsecret: Home Assistant token storage through Secret Service'
@@ -23,6 +22,7 @@ package() {
     cp -r "$startdir/config" "$startdir/static" "$target/"
     install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/localmind/LICENSE"
     install -Dm644 "$startdir/start.py" "$target/start.py"
+    install -Dm644 "$startdir/installer/linux/voice-cpu-wheels.lock" "$target/voice-cpu-wheels.lock"
     install -m644 "$startdir/requirements.txt" "$startdir/requirements-voice.txt" "$target/"
     for source_file in "$startdir"/localmind/*.py; do
         install -Dm644 "$source_file" "$target/localmind/${source_file##*/}"

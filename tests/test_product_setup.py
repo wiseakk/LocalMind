@@ -118,9 +118,45 @@ def test_voice_admission_names_the_missing_runtime_modules(monkeypatch):
     from localmind import resource_setup
 
     missing = {'ctranslate2', 'torch'}
-    monkeypatch.setattr(resource_setup.importlib.util, 'find_spec', lambda name: None if name in missing else object())
+    monkeypatch.setattr(resource_setup.voice_runtime, 'has_module', lambda name: name not in missing)
     assert resource_setup.missing_dependencies('asr') == ['ctranslate2']
     assert resource_setup.missing_dependencies('tts') == ['torch']
     for kind, module in (('asr', 'ctranslate2'), ('tts', 'torch')):
         with pytest.raises(ValueError, match=module):
             resource_setup.start(kind)
+
+
+@pytest.mark.parametrize('success', [False, True])
+def test_voice_runtime_commits_only_import_verified_install(tmp_path, monkeypatch, success):
+    from subprocess import CompletedProcess
+    from threading import Event
+    from localmind import voice_runtime
+
+    lock = tmp_path / 'wheels.lock'
+    lock.write_text('fixture')
+    monkeypatch.setattr(voice_runtime, 'LOCK', lock)
+    monkeypatch.setattr(voice_runtime, 'PRIVATE', tmp_path)
+    monkeypatch.setattr(voice_runtime, 'supported', lambda: True)
+    calls = []
+
+    def run(command, environment, timeout):
+        calls.append(command)
+        if '--target' in command:
+            target = Path(command[command.index('--target') + 1])
+            target.mkdir()
+            assert '--require-hashes' in command and '--no-deps' in command
+            return CompletedProcess(command, 0)
+        assert str(tmp_path) in environment['PYTHONPATH']
+        return CompletedProcess(command, 0 if success else 1)
+
+    if success:
+        voice_runtime.install(Event(), run)
+        target = voice_runtime.location()
+        assert target is not None and (target / '.ready').exists()
+        voice_runtime.install(Event(), run)
+        assert len(calls) == 2
+    else:
+        with pytest.raises(voice_runtime.VoiceRuntimeError, match='не запустились'):
+            voice_runtime.install(Event(), run)
+        assert voice_runtime.location() is None
+    assert not list(tmp_path.glob('.voice-stage-*'))
