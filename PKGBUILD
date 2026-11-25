@@ -1,7 +1,7 @@
 # Local build from a LocalMind source checkout on CachyOS / Arch.
 pkgname=localmind
 pkgver=1.0.0rc3
-pkgrel=6
+pkgrel=7
 pkgdesc='Local, offline-capable desktop AI assistant'
 arch=('x86_64')
 url='https://github.com/wiseakk/LocalMind'
@@ -20,6 +20,11 @@ package() {
     local target="$pkgdir/usr/lib/localmind"
     install -d "$target"
     cp -r "$startdir/config" "$startdir/static" "$target/"
+    local revision="${LOCALMIND_SOURCE_REVISION:-unrecorded}"
+    [[ "$revision" == unrecorded || "$revision" =~ ^[0-9a-f]{40}$ ]] || return 1
+    install -d "$pkgdir/usr/share/doc/localmind"
+    printf 'version=%s-%s\nsource_revision=%s\n' "$pkgver" "$pkgrel" "$revision" \
+        > "$pkgdir/usr/share/doc/localmind/build-info"
     install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/localmind/LICENSE"
     install -Dm644 "$startdir/start.py" "$target/start.py"
     install -Dm644 "$startdir/installer/linux/voice-cpu-wheels.lock" "$target/voice-cpu-wheels.lock"

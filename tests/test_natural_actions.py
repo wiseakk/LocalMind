@@ -133,6 +133,7 @@ def test_document_window_followup_refuses_without_matching_window(tmp_path, monk
     assert result['action'] == 'files.focus_selected_document'
     assert result['resolved_target'] == found['data']['file_id']
     assert result['execution_status'] == 'window_unconfirmed'
+    assert 'вручную' in result['status_text']
 
 
 def test_luna_electron_process_title_is_exact():

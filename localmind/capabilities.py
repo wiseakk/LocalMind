@@ -64,7 +64,7 @@ def _focus_document(args, owner):
     window_id = controller.document_window(info['path'])
     if not window_id:
         return refused('files.focus_selected_document', args['file_id'],
-                       'Не удалось однозначно определить окно этого документа.', status='window_unconfirmed')
+                       'Не удалось однозначно определить окно этого документа. Выбери его вручную в переключателе окон.', status='window_unconfirmed')
     from dataclasses import replace
     result = controller.focus_window(window_id)
     return replace(result, action='files.focus_selected_document',
