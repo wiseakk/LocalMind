@@ -396,6 +396,7 @@ async function refresh() {
       const status=document.createElement('span'); status.className='device-state';
       status.textContent=info.demo?(d.state?'● Включена':'○ Выключена'):'HA · состояние не опрошено'; row.append(name,status); $('devices').append(row);
     }
+    if($('analyzeScreen'))$('analyzeScreen').hidden=!info.screen_capture;
     renderDevices(info);
     const voice=info.voice || {};
     sttProfiles=voice.profiles||[];
@@ -686,7 +687,8 @@ function captureConversation(){
   currentConversation.serverId=conversationId;
   currentConversation.instance=serverInstance;
   currentConversation.transcript=$('draftReview').hidden?'':$('rawTranscript').textContent;
-  currentConversation.context={local_retrieval:Boolean($('useLocalSources')?.checked),attachment_ids:window.localmindAttachments?.contextIds()||[]};
+  if(window.localmindAttachments?.privateContext?.())currentConversation.draft='';
+  currentConversation.context={local_retrieval:Boolean($('useLocalSources')?.checked),attachment_ids:window.localmindAttachments?.contextIds({durable:true})||[]};
 }
 async function ensureConversation(item=currentConversation){
   if(item.serverId)return item.serverId;
@@ -923,6 +925,26 @@ window.localmindSession={
     return sessionCreation;
   }
 };
+$('analyzeScreen')?.addEventListener('click',async()=>{
+  if(busy||resetting||recording||voiceBusy)return;
+  const button=$('analyzeScreen');
+  if(button.disabled)return;
+  button.disabled=true;
+  try{
+    const session=await window.localmindSession.ensure();
+    state('Выбери область в системном диалоге…');
+    if(await window.localmindAttachments.captureScreen(session)){
+      state('Снимок готов. Можно закрыть предпросмотр и задать вопрос.');
+      const preview=$('attachmentPreview');
+      if(!preview?.open) await sendText($('message').value||'Что видно на снимке экрана?');
+      else preview.addEventListener('close',()=>{
+        if(session.conversation_id===conversationId&&window.localmindAttachments.privateContext())
+          void sendText($('message').value||'Что видно на снимке экрана?');
+      },{once:true});
+    }
+  }catch(error){state('Снимок не получен.');showError(error.message);}
+  finally{button.disabled=false;}
+});
 function renderDevices(info){
   $('deviceDrawerList').replaceChildren();$('deviceDrawerNote').textContent=info.demo?'DEMO · симуляция. Физические устройства не переключаются.':'REAL · Home Assistant. Состояние физического устройства не опрошено.';
   for(const device of info.devices || []){

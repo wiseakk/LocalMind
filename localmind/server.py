@@ -313,8 +313,9 @@ def home():
 def info(x_localmind_key: Annotated[str | None, Header()] = None):
     authorize(x_localmind_key)
     voice = voice_status()
+    from .vision import available as screen_available
     return {'name':'LocalMind', 'version':'1.0.0', 'demo':is_demo(), 'model':manager.active,
-            'server_instance':SERVER_INSTANCE,
+            'server_instance':SERVER_INSTANCE, 'screen_capture': screen_available(),
             'devices':device_catalog(), 'voice_available':voice['stt_installed'], 'voice':voice}
 
 def _entry(data: ChatRequest):
@@ -348,17 +349,22 @@ def _entry(data: ChatRequest):
                 max_characters=max(256, (generation.context_tokens - generation.response_tokens - 1200) * 2))
             # Persist the input before generation or trusted actions. A process
             # exit before final leaves a recoverable draft, never a fake answer.
-            conversation.draft = data.text
-            conversations._save_state(conversation)
+            private = any(source.get('ephemeral') for source in context)
+            if not private:
+                conversation.draft = data.text
+                conversations._save_state(conversation)
             prepared = prepare_reply(data.text, [], data.actions_authorized, data.response_length,
                                      data.compose_actions, generation, conversation=conversation, local_retrieval=data.local_retrieval,
                                        document_facts=context, llm_first=True)
+            if private:
+                prepared.history.extend(conversation.screen_history)
+                prepared.initial['private_screen_turn'] = True
             prepared.initial.update(request_id=data.request_id, server_instance=SERVER_INSTANCE)
             from .results import output_channels
             prepared.initial.update(output_channels(prepared.initial['answer'], prepared.initial['action_results'], prepared.initial.get('speech_text')))
             def finish(final):
                 try:
-                    conversation.remember(data.text, final or prepared.initial, prepared.reference)
+                    conversation.remember(data.text, final or prepared.initial, prepared.reference, private=private)
                 finally:
                     conversations.release(conversation)
             prepared.finish_turn = finish
@@ -431,6 +437,35 @@ def upload_attachment(file: Annotated[UploadFile, File()], conversation_id: Anno
             conversations.release(conversation)
 
 
+@app.post('/api/vision/capture')
+def vision_capture(data: ConversationRequest, request: Request,
+                   x_localmind_key: Annotated[str | None, Header()] = None):
+    authorize(x_localmind_key)
+    if not request.headers.get('origin') or request.headers.get('sec-fetch-site') not in (None, 'same-origin'):
+        raise HTTPException(403, 'Запусти выбор снимка из локального интерфейса.')
+    from dataclasses import replace
+    from .vision import capture, CaptureError
+    conversation = None
+    try:
+        # Never hold a conversation lock while the user picks a screen region.
+        existing = conversations.acquire(data.conversation_id)
+        conversations.release(existing)
+        image = replace(capture(), ephemeral=True)
+        conversation = conversations.acquire(data.conversation_id)
+        for key, old in list(conversation.attachments.items()):
+            if getattr(old, 'ephemeral', False):
+                conversation.attachments.pop(key)
+        conversation.screen_history.clear()
+        add_document(conversation, image)
+        return {**image.public(), 'raster': image.encoded, 'conversation_id': conversation.id,
+                'server_instance': SERVER_INSTANCE}
+    except (CaptureError, AttachmentError, ConversationError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    finally:
+        if conversation:
+            conversations.release(conversation)
+
+
 @app.post('/api/attachments/remove')
 def remove_attachment(data: AttachmentRemoveRequest, x_localmind_key: Annotated[str | None, Header()] = None):
     authorize(x_localmind_key)
@@ -439,7 +474,9 @@ def remove_attachment(data: AttachmentRemoveRequest, x_localmind_key: Annotated[
     conversation = None
     try:
         conversation = conversations.acquire(data.conversation_id)
-        conversation.attachments.pop(data.attachment_id, None)
+        removed = conversation.attachments.pop(data.attachment_id, None)
+        if getattr(removed, 'ephemeral', False):
+            conversation.screen_history.clear()
         return {'ok': True}
     except ConversationError as exc:
         raise HTTPException(409, str(exc)) from exc

@@ -61,12 +61,14 @@ class ImageAttachment:
     encoded: str
     width: int
     height: int
+    ephemeral: bool = False
 
     def public(self, preview=False):
         # No image bytes in response metadata, logs or conversation history.
         return {'id': self.id, 'name': self.name, 'size': self.size, 'kind': 'image',
                 'mime': 'image/jpeg', 'width': self.width, 'height': self.height,
-                'characters': 0, 'truncated': False, 'state': 'ready'}
+                'characters': 0, 'truncated': False, 'state': 'ready',
+                **({'ephemeral': True} if self.ephemeral else {})}
 
 
 def display_name(filename):

@@ -37,6 +37,7 @@ class Conversation:
     references: dict[str, Reference] = field(default_factory=dict)
     focus: str | None = None
     file_results: tuple[str, ...] = ()
+    screen_history: list = field(default_factory=list)
     topic: str = ''
     facts: list = field(default_factory=list)
     attachments: dict = field(default_factory=dict)
@@ -50,7 +51,12 @@ class Conversation:
     _persist_turn: object = field(default=None, repr=False)
     _saved_state: str = field(default='', repr=False)
 
-    def remember(self, text, final, reference=None):
+    def remember(self, text, final, reference=None, *, private=False):
+        if private:
+            self.screen_history.extend(({'role': 'user', 'content': text[:2000]},
+                                        {'role': 'assistant', 'content': final.get('answer', '')[:2600]}))
+            self.screen_history[:] = self.screen_history[-6:]
+            return
         # Commit the complete turn before changing the shorter inference window.
         # Failures propagate to the request result; no silent memory-only success.
         if self._persist_turn is not None:
@@ -151,11 +157,13 @@ class ConversationStore:
         from .attachments import ImageAttachment
         uploads = []
         for doc in conversation.attachments.values():
+            if getattr(doc, 'ephemeral', False):
+                continue
             row = dict(vars(doc))
             row['kind'] = 'image' if isinstance(doc, ImageAttachment) else 'document'
             uploads.append(row)
         context = dict(conversation.context)
-        context['attachment_ids'] = [key for key in context.get('attachment_ids', []) if key in conversation.attachments]
+        context['attachment_ids'] = [key for key in context.get('attachment_ids', []) if key in conversation.attachments and not getattr(conversation.attachments[key], 'ephemeral', False)]
         return json.dumps({'draft': conversation.draft, 'context': context,
                            'attachments': uploads}, ensure_ascii=False, allow_nan=False)
 
@@ -304,6 +312,7 @@ class ConversationStore:
             conversation.history.clear()
             conversation.references.clear()
             conversation.file_results = ()
+            conversation.screen_history.clear()
             conversation.facts.clear()
             conversation.attachments.clear()
             conversation.focus, conversation.topic = None, ''
@@ -328,7 +337,8 @@ class ConversationStore:
             return {'conversation_id': key, 'title': conversation.title, 'created_at': conversation.created_at,
                     'updated_at': conversation.updated_at, 'draft': conversation.draft,
                     'context': dict(conversation.context), 'messages': messages,
-                    'attachments': [doc.public(preview=True) for doc in conversation.attachments.values()]}
+                    'attachments': [doc.public(preview=True) for doc in conversation.attachments.values()
+                                    if not getattr(doc, 'ephemeral', False)]}
         finally:
             self.release(conversation)
 
