@@ -114,3 +114,31 @@ def test_app_sequence_resolves_named_targets_in_order(monkeypatch):
     steps = understand('Запусти Zen, а потом переключись на Vesktop', Conversation('owner', 0), agent.assess_action)
     assert [(step.tool, step.args['app_id']) for step in steps] == [
         ('apps.open', 'app-zen'), ('apps.focus', 'app-vesktop')]
+
+
+def test_document_window_followup_refuses_without_matching_window(tmp_path, monkeypatch):
+    from test_smart_search import run_turn, write_pdf
+    from localmind.window_tools import WindowTools
+
+    write_pdf(tmp_path / 'LocalMind.pdf', 'Test PDF')
+    access = FileAccess(lambda: tmp_path, opener=lambda path: None)
+    access.set_personal_mode(True, [str(tmp_path)])
+    monkeypatch.setattr('localmind.file_access.file_access', access)
+    monkeypatch.setattr('localmind.capabilities._windows', lambda: WindowTools())
+    conversation = Conversation('owner', 0)
+    found = run_turn(conversation, 'Найди файл LocalMind')
+    opened = run_turn(conversation, 'Открой его')
+    assert opened['execution_status'] == 'request_accepted'
+    result = run_turn(conversation, 'Покажи его окно')
+    assert result['action'] == 'files.focus_selected_document'
+    assert result['resolved_target'] == found['data']['file_id']
+    assert result['execution_status'] == 'window_unconfirmed'
+
+
+def test_luna_electron_process_title_is_exact():
+    from localmind.hyprland_windows import _luna_command
+
+    assert _luna_command(b'/opt/luna-mod/electron\0/opt/luna-mod/resources/app.asar\0')
+    assert _luna_command(b'/opt/luna-mod/electron --ozone-platform=wayland /opt/luna-mod/resources/app.asar\0')
+    assert not _luna_command(b'/opt/luna-mod/electron --ozone-platform=wayland /tmp/app.asar\0')
+    assert not _luna_command(b'/opt/luna-mod/electron --ozone-platform=wayland /opt/luna-mod/resources/app.asar.backup\0')

@@ -13,6 +13,24 @@ LUNA = Path('/opt/luna-mod/luna-mod')
 WRAPPER_IMAGES = {VESKTOP: Path('/opt/vesktop/vesktop'), LUNA: Path('/opt/luna-mod/electron')}
 
 
+LUNA_ASAR = b'/opt/luna-mod/resources/app.asar'
+LUNA_TITLE_PREFIX = b'/opt/luna-mod/electron'
+
+
+def _luna_command(argv):
+    if len(argv) > 16384:
+        return False
+    args = argv.rstrip(b'\0').split(b'\0')
+    if LUNA_ASAR in args[1:]:
+        return True
+    # Electron can rewrite argv[0] to its complete process title. Match
+    # only the exact commands emitted by the checked package wrapper.
+    return len(args) == 1 and args[0] in (
+        LUNA_TITLE_PREFIX + b' ' + LUNA_ASAR,
+        LUNA_TITLE_PREFIX + b' --ozone-platform=wayland ' + LUNA_ASAR,
+    )
+
+
 def _matches(target, image, pid):
     if target == image:
         return True
@@ -25,7 +43,8 @@ def _matches(target, image, pid):
         if target == LUNA:
             with (Path('/proc') / str(pid) / 'cmdline').open('rb') as stream:
                 argv = stream.read(16385)
-            return len(argv) <= 16384 and b'/opt/luna-mod/resources/app.asar' in argv.rstrip(b'\0').split(b'\0')
+            _ordinary(Path(os.fsdecode(LUNA_ASAR)), {0})
+            return _luna_command(argv)
         return True
     except (AppError, OSError):
         return False

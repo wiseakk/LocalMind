@@ -188,6 +188,10 @@ def followup(text, conversation):
             return None, 'В последнем поиске нет результата с таким номером.', None
         file_id = conversation.file_results[number]
         return ToolIntent('files.open_selected_file', {'file_id': file_id}), None, Reference('file', file_id)
+    if re.fullmatch(r'(?:покажи|сфокусируй|активируй)\s+(?:(?:его|ее)\s+окно|окно\s+(?:этого документа|этого файла))', value):
+        ref = conversation.references.get('file') if conversation.focus == 'file' else None
+        if ref:
+            return ToolIntent('files.focus_selected_document', {'file_id': ref.id}), None, ref
     if re.fullmatch(r'(?:а\s+)?(?:покажи\s+(?:его\s+расположение|где\s+он\s+лежит)|где\s+он\s+лежит|когда\s+он\s+был\s+изменен)', value):
         ref = conversation.references.get('file') if conversation.focus == 'file' else None
         if not ref:

@@ -57,6 +57,20 @@ def _open_if_stopped(args, owner):
     return _windows().open_if_stopped(args['app_id'], open_app)
 
 
+def _focus_document(args, owner):
+    from .file_access import file_access
+    info = file_access.selected_info(owner, args['file_id'])
+    controller = _windows()
+    window_id = controller.document_window(info['path'])
+    if not window_id:
+        return refused('files.focus_selected_document', args['file_id'],
+                       'Не удалось однозначно определить окно этого документа.', status='window_unconfirmed')
+    from dataclasses import replace
+    result = controller.focus_window(window_id)
+    return replace(result, action='files.focus_selected_document',
+                   data={**(result.data or {}), 'file_id': args['file_id']})
+
+
 def _latest(args, owner):
     from .file_access import file_access
     return file_access.find_latest(owner)
@@ -165,6 +179,8 @@ class CapabilityRegistry:
             Capability('apps.restore_window', ('window_id',), 'verified_window_and_app_grant', 'Восстановить проверенное окно.', lambda a, o: _windows().restore_window(a['window_id'])),
             Capability('apps.close_window_safely', ('window_id',), 'verified_window_and_safe_close_policy', 'Мягко закрыть безопасное окно; для документов объяснить ограничение.', lambda a, o: _windows().close_window_safely(a['window_id'])),
             Capability('files.find_latest_pdf_in_downloads', (), 'explicit_downloads_read_grant', 'Найти PDF по времени изменения, без вложенных папок.', _latest),
+            Capability('files.focus_selected_document', ('file_id',), 'verified_file_and_window_focus_grant',
+                       'Сфокусировать подтверждённое окно выбранного документа.', _focus_document),
             Capability('files.open_selected_file', ('file_id',), 'separate_exact_file_open_grant', 'Открыть выбранный неизменённый документ.', _file),
             Capability('files.smart_search', SEARCH_ARGS, 'approved_search_and_optional_read',
                        'Поиск по имени, метаданным или тексту разрешённых файлов.', _smart_search),
@@ -227,7 +243,7 @@ class CapabilityRegistry:
                           'files.list_directory', 'files.describe_selected_file', 'files.prepare_mutation',
                           'devices.list_enabled'))
             if available():
-                linux.update(('apps.list_running', 'apps.focus', 'apps.focus_window', 'apps.open_if_stopped'))
+                linux.update(('apps.list_running', 'apps.focus', 'apps.focus_window', 'apps.open_if_stopped', 'files.focus_selected_document'))
         return [{'name': t.name, 'arguments': t.schema(), 'permission': t.permission,
                  'available': t.name == 'set_light' or os.name == 'nt' or t.name in linux, 'description': t.description}
                 for t in self.tools.values()]
