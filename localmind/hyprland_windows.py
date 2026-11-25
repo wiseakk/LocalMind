@@ -8,6 +8,27 @@ import subprocess
 from .windows_state import ApplicationState, VerifiedWindow
 
 HYPRCTL = '/usr/bin/hyprctl'
+VESKTOP = Path('/usr/bin/vesktop')
+LUNA = Path('/opt/luna-mod/luna-mod')
+WRAPPER_IMAGES = {VESKTOP: Path('/opt/vesktop/vesktop'), LUNA: Path('/opt/luna-mod/electron')}
+
+
+def _matches(target, image, pid):
+    if target == image:
+        return True
+    if image != WRAPPER_IMAGES.get(target):
+        return False
+    try:
+        from .linux_apps import _ordinary
+        from .apps import AppError
+        _ordinary(image, {0})
+        if target == LUNA:
+            with (Path('/proc') / str(pid) / 'cmdline').open('rb') as stream:
+                argv = stream.read(16385)
+            return len(argv) <= 16384 and b'/opt/luna-mod/resources/app.asar' in argv.rstrip(b'\0').split(b'\0')
+        return True
+    except (AppError, OSError):
+        return False
 
 
 def available():
@@ -61,8 +82,11 @@ class HyprlandWindowBackend:
                 raise ValueError('Invalid Hyprland window list')
             for row in rows:
                 match = _window(row) if isinstance(row, dict) else None
-                if match and match[0] in states:
-                    states[match[0]].append(match[1])
+                if match:
+                    image, window = match
+                    for target, windows in states.items():
+                        if _matches(target, image, window.pid):
+                            windows.append(window)
         except (OSError, subprocess.SubprocessError, ValueError):
             return {target: ApplicationState('unavailable') for target in states}
         return {target: ApplicationState('visible_window' if windows else 'absent', windows=tuple(windows))
@@ -78,7 +102,8 @@ class HyprlandWindowBackend:
     def is_active(self, target, expected):
         try:
             active = self._active()
-            return bool(active and active[0] == target and self._identity(active[1]) == self._identity(expected))
+            return bool(active and self._identity(active[1]) == self._identity(expected)
+                        and _matches(target, active[0], active[1].pid))
         except (OSError, subprocess.SubprocessError, ValueError):
             return False
 

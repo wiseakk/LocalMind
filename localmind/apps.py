@@ -616,6 +616,7 @@ class AppEntry:
     launch_type: str = 'win32'
     launch_id: str = ''
     icon: str = ''
+    launch_args: tuple[str, ...] = ()
 
 
 def _entry(source: AppSource, digest_cache=None) -> AppEntry:
@@ -623,9 +624,11 @@ def _entry(source: AppSource, digest_cache=None) -> AppEntry:
                  r'удалени[ея]\s+программ|сброс\s+настроек)', normalize_name(source.name)):
         raise AppError('Служебный или изменяющий настройки компонент не является приложением.')
     raw, arguments, source_digest = source.read()
+    launch_args = ()
     if source.launch_type == 'linux' and sys.platform == 'linux':
         from .linux_apps import _executable
         target = _executable(raw)
+        launch_args = tuple(json.loads(arguments)) if arguments else ()
     else:
         target = validate_executable(raw, arguments)
     if source.launch_type not in ('win32', 'packaged', 'steam', 'linux'):
@@ -655,7 +658,7 @@ def _entry(source: AppSource, digest_cache=None) -> AppEntry:
         *source.aliases,
     ) if normalize_name(item)))
     return AppEntry(app_id, name, target, aliases, fingerprint, source, (source.origin,),
-                    source.launch_type, source.launch_id, source.icon or str(target))
+                    source.launch_type, source.launch_id, source.icon or str(target), launch_args)
 
 
 @contextmanager
@@ -994,9 +997,11 @@ class AppCatalog:
         try:
             current = _entry(entry.source)
             if current.fingerprint != entry.fingerprint or current.target != entry.target:
-                raise AppError('Цель приложения изменилась. Обнови каталог и разрешение.')
+                raise AppError('Цель приложения изменилась.')
         except (AppError, OSError, ValueError) as exc:
             self._stale_ids.add(app_id)
+            if entry.launch_type == 'linux' and isinstance(exc, AppError):
+                raise AppError(str(exc) + ' Обнови каталог и проверь разрешение.') from exc
             raise AppError('Цель приложения изменилась. Обнови каталог и разрешение.') from exc
         return replace(current, id=entry.id, aliases=entry.aliases, sources=entry.sources)
 

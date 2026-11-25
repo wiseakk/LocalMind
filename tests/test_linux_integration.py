@@ -1,5 +1,6 @@
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -27,12 +28,59 @@ def test_a_new_user_override_invalidates_an_existing_catalog_source(tmp_path, mo
     system_entry = system / 'applications/example.desktop'
     system_entry.touch()
     monkeypatch.setattr(linux_apps, 'data_directories', lambda: (user, system))
-    monkeypatch.setattr(linux_apps, '_read', lambda _: ('Fixture', Path('/usr/bin/kitty'), 'digest', False))
+    monkeypatch.setattr(linux_apps, '_read', lambda _: ('Fixture', Path('/usr/bin/kitty'), 'digest', False, ()))
     [source] = linux_apps.discover(None)
     assert source.read()[2] == 'digest'
     (user / 'applications/example.desktop').touch()
     with pytest.raises(AppError, match='Приоритет'):
         source.read()
+
+
+def test_nested_xdg_override_matches_flat_desktop_id(tmp_path, monkeypatch):
+    user, system = [tmp_path / name for name in ('user', 'system')]
+    (user / 'applications' / 'vendor').mkdir(parents=True)
+    (system / 'applications').mkdir(parents=True)
+    (system / 'applications/vendor-demo.desktop').touch()
+    monkeypatch.setattr(linux_apps, 'data_directories', lambda: (user, system))
+    monkeypatch.setattr(linux_apps, '_read', lambda _: ('Demo', Path('/usr/bin/kitty'), 'digest', False, ()))
+    [source] = linux_apps.discover(None)
+    (user / 'applications/vendor/demo.desktop').touch()
+    with pytest.raises(AppError, match='Приоритет'):
+        source.read()
+
+
+def test_vetted_vesktop_wrapper_matches_only_its_installed_image(monkeypatch):
+    monkeypatch.setattr(linux_apps, '_ordinary', lambda *_: None)
+    target = Path('/usr/bin/vesktop')
+    assert hyprland_windows._matches(target, Path('/opt/vesktop/vesktop'), 42)
+    assert not hyprland_windows._matches(target, Path('/tmp/vesktop'), 42)
+
+
+def test_desktop_entry_dbus_marker_can_use_only_a_validated_exec_fallback(tmp_path, monkeypatch):
+    entry = tmp_path / 'fixture.desktop'
+    base = '[Desktop Entry]\nType=Application\nName=Fixture\nDBusActivatable=true\n'
+    monkeypatch.setattr(linux_apps, '_ordinary', lambda *_: None)
+    monkeypatch.setattr(linux_apps, '_executable', lambda _: Path('/usr/bin/kitty'))
+    entry.write_text(base)
+    with pytest.raises(AppError, match='нет проверяемого Exec'):
+        linux_apps._read(entry)
+    entry.write_text(base+'Name[ru_RU]=Китти\nExec=kitty %U\n')
+    name, target, _, _, argv = linux_apps._read(entry)
+    assert (name, target, argv) == ('Китти', Path('/usr/bin/kitty'), ())
+
+
+def test_only_system_entry_can_use_vetted_fixed_browser_options(tmp_path, monkeypatch):
+    entry = tmp_path / 'zen.desktop'
+    entry.write_text('[Desktop Entry]\nType=Application\nName=Zen\nExec=zen --blank-window %u\n')
+    monkeypatch.setattr(linux_apps, '_ordinary', lambda *_: None)
+    monkeypatch.setattr(linux_apps, '_executable', lambda _: Path('/opt/zen-browser-bin/zen-bin'))
+    actual_stat = Path.stat
+    owner = SimpleNamespace(st_uid=1000)
+    monkeypatch.setattr(Path, 'stat', lambda path, **options: owner if path == entry else actual_stat(path, **options))
+    with pytest.raises(AppError, match='не проверены'):
+        linux_apps._read(entry)
+    owner.st_uid = 0
+    assert linux_apps._read(entry)[-1] == ('--blank-window',)
 
 
 def test_xdg_download_directory_does_not_execute_shell(tmp_path, monkeypatch):

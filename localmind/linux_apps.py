@@ -1,6 +1,7 @@
-"""Discover local freedesktop entries with fixed, argument-free activation."""
+"""Discover local freedesktop entries with validated, fixed activation."""
 from configparser import ConfigParser, Error
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,17 @@ SYSTEM_PATH = (Path('/usr/bin'), Path('/usr/local/bin'))
 EXEC_ROOTS = (*SYSTEM_PATH, Path('/opt'))
 ACTION_LAUNCHERS = frozenset(('env', 'flatpak', 'snap', 'sudo', 'pkexec', 'fish', 'dash',
                             'busybox', 'xdg-open', 'gio', 'systemctl', 'dbus-send', 'gdbus', 'localmind'))
+FIXED_OPTIONS = {
+    Path('/opt/zen-browser-bin/zen-bin'): {('--blank-window',), ('--private-window',)},
+    Path('/usr/bin/vesktop'): {('--ozone-platform=wayland',), ('--ozone-platform=x11',)},
+}
+ALIASES = {
+    'zen.desktop': ('зен', 'зэн', 'зен браузер', 'браузер зен'),
+    'kitty.desktop': ('кити', 'терминал китти'),
+    'vesktop.desktop': ('весктоп', 'весктопа', 'дискорд', 'discord'),
+    'steam.desktop': ('стим', 'стима', 'стиме'),
+    'ru.yandex.desktop.music.mod.desktop': ('яндекс музыка', 'яндекс музыку', 'яндекс-музыку', 'луна мод', 'luna'),
+}
 
 
 def data_directories():
@@ -89,25 +101,38 @@ def _read(path):
         parser.read_string(raw.decode('utf-8'))
         section = parser['Desktop Entry']
         if (section.get('Type') != 'Application' or section.get('Hidden', '').lower() == 'true'
-                or section.get('NoDisplay', '').lower() == 'true' or section.get('Terminal', '').lower() == 'true'
-                or section.get('DBusActivatable', '').lower() == 'true' or section.get('Path')):
-            raise AppError('Desktop entry требует неподдерживаемого способа активации.')
+                or section.get('NoDisplay', '').lower() == 'true'):
+            raise AppError('Desktop entry скрыт из каталога.')
+        if section.get('Terminal', '').lower() == 'true' or section.get('Path'):
+            raise AppError('Для ярлыка требуется терминал или специальный рабочий каталог.')
+        if section.get('DBusActivatable', '').lower() == 'true' and not section.get('Exec'):
+            raise AppError('Ярлык имеет только D-Bus-активацию, для него нет проверяемого Exec.')
+        desktops = set(os.environ.get('XDG_CURRENT_DESKTOP', '').split(':')) - {''}
+        only = set(section.get('OnlyShowIn', '').split(';')) - {''}
+        excluded = set(section.get('NotShowIn', '').split(';')) - {''}
+        if (only and not desktops & only) or desktops & excluded:
+            raise AppError('Ярлык скрыт для текущей среды рабочего стола.')
         argv = shlex.split(section['Exec'])
-        if not argv or any(arg not in ('%f', '%F', '%u', '%U') for arg in argv[1:]):
-            raise AppError('Desktop entry требует дополнительных аргументов.')
+        if not argv:
+            raise AppError('В ярлыке отсутствует команда запуска.')
+        # File and URL arguments are absent when opening an app on its own.
+        args = tuple(arg for arg in argv[1:] if arg not in ('%f', '%F', '%u', '%U'))
+        if args and not any(args in choices for choices in FIXED_OPTIONS.values()):
+            raise AppError('Desktop entry требует дополнительных аргументов, которые LocalMind не разрешает.')
         if section.get('TryExec'):
             _executable(section['TryExec'])
         target = _executable(argv[0])
+        if args and (path.stat().st_uid != 0 or args not in FIXED_OPTIONS.get(target, ())):
+            raise AppError('Дополнительные аргументы не проверены для этого приложения.')
         browser = 'WebBrowser' in section.get('Categories', '').split(';')
-        return section.get('Name[ru]', section['Name']), target, hashlib.sha256(raw).hexdigest(), browser
+        name = section.get('Name[ru_RU]', section.get('Name[ru]', section['Name']))
+        return name, target, hashlib.sha256(raw).hexdigest(), browser, args
     except (Error, ValueError, KeyError) as exc:
         raise AppError('Неверный desktop entry.') from exc
 
 
-def discover(report):
-    seen = set()
+def _desktop_paths(report=None):
     count = 0
-    default_browser = _default_browser()
     for base in data_directories():
         root = base / 'applications'
         for directory, children, files in os.walk(root, followlinks=False):
@@ -122,31 +147,36 @@ def discover(report):
                     continue
                 path = Path(directory) / filename
                 desktop_id = '-'.join(path.relative_to(root).parts)
-                if desktop_id in seen:
-                    continue
-                seen.add(desktop_id)
-                try:
-                    name, _, _, browser = _read(path)
-                except (AppError, OSError):
-                    continue
+                yield desktop_id, path
 
-                def read(path=path, relative=path.relative_to(root)):
-                    # Recheck XDG precedence at execution, including new masks.
-                    for base in data_directories():
-                        candidate = base / 'applications' / relative
-                        if os.path.lexists(candidate):
-                            if candidate != path:
-                                raise AppError('Приоритет desktop entry изменился.')
-                            break
-                    _, target, digest, _ = _read(path)
-                    return str(target), '', digest
 
-                aliases = ('браузер', 'browser') if browser and default_browser in (None, desktop_id) else ()
-                yield AppSource(desktop_id, name, read, 'xdg', 'linux', desktop_id, aliases=aliases)
+def discover(report):
+    seen = set()
+    default_browser = _default_browser()
+    for desktop_id, path in _desktop_paths(report):
+        if desktop_id in seen:
+            continue
+        seen.add(desktop_id)
+        try:
+            name, _, _, browser, _ = _read(path)
+        except (AppError, OSError):
+            continue
+
+        def read(path=path, desktop_id=desktop_id):
+            winner = next((candidate for key, candidate in _desktop_paths() if key == desktop_id), None)
+            if winner != path:
+                raise AppError('Приоритет desktop entry изменился.')
+            _, target, digest, _, argv = _read(path)
+            return str(target), json.dumps(argv), digest
+
+        aliases = ALIASES.get(desktop_id, ())
+        if browser and default_browser in (None, desktop_id):
+            aliases += ('браузер', 'browser')
+        yield AppSource(desktop_id, name, read, 'xdg', 'linux', desktop_id, aliases=aliases)
 
 
 def launch(entry):
-    process = subprocess.Popen([str(entry.target)], cwd='/', shell=False, close_fds=True,
+    process = subprocess.Popen([str(entry.target), *entry.launch_args], cwd='/', shell=False, close_fds=True,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         code = process.wait(timeout=.15)
