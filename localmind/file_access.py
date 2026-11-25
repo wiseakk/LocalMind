@@ -3,6 +3,7 @@
 Model tools select approved scope IDs; only explicit settings can approve roots.
 Personal mode broadens reads/opening, never writes, scripts or OS privileges.
 """
+from collections import Counter
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -452,6 +453,17 @@ class FileAccess:
         from .smart_search import PRESENTATIONS, filename_score, normalized
         from .generation import check_cancelled
         action, started = ('files.smart_search' if mode else 'files.search'), time.monotonic()
+        counts = Counter()
+        details = {'scope': scope, 'allowed_directories': [], 'visited': 0, 'total_matches': 0,
+                   'scan_complete': False, 'excluded_by_reason': counts}
+        failure_status = 'invalid_filters'
+
+        def failed(reason, status):
+            result = refused(action, None, reason, status=status)
+            if mode:
+                return replace(result, data={**details, 'excluded_by_reason': dict(counts), 'reason': status})
+            return result
+
         try:
             if (not isinstance(owner, str) or not owner or not isinstance(query, str) or len(query) > 500
                     or sort_by not in ('modified', 'created', 'size', 'name', 'relevance') or order not in ('asc', 'desc')
@@ -468,11 +480,15 @@ class FileAccess:
                 raise FileAccessError('Некорректный режим поиска.')
             if extensions is None:
                 extensions = READABLE_EXTENSIONS
-            if not isinstance(extensions, (tuple, list, set, frozenset)) or not 1 <= len(extensions) <= len(supported):
+            if not isinstance(extensions, (tuple, list, set, frozenset)) or not 1 <= len(extensions) <= (32 if mode == 'name' else len(supported)):
                 raise FileAccessError('Укажи поддерживаемые расширения документов.')
             extensions = {'.' + x.lower().lstrip('.') for x in extensions if isinstance(x, str)}
-            if not extensions or not extensions <= supported:
+            if not extensions or (mode == 'name' and any(not re.fullmatch(r'\.[a-z0-9]{1,16}', ext) for ext in extensions)) or (mode != 'name' and not extensions <= supported):
                 raise FileAccessError('Исполняемые и неподдерживаемые файлы исключены.')
+            details['filters'] = {'mode': mode, 'extensions': [] if any_format else sorted(extensions),
+                                  'sort_by': sort_by, 'order': order, 'recursive': recursive,
+                                  'modified_range': modified, 'query': query, 'min_size': min_size, 'max_size': max_size}
+            failure_status = 'permission_required'
             stop = {'найди', 'найти', 'файл', 'файлы', 'документ', 'документы', 'папке', 'самый',
                     'последний', 'старый', 'новый', 'pdf', 'downloads', 'скачал', 'который', 'пожалуйста', 'мне'}
             terms = [x for x in re.findall(r'[\w-]+', query.casefold().replace('ё', 'е')) if x not in stop and len(x) > 1]
@@ -484,6 +500,15 @@ class FileAccess:
                         roots = [root for root in roots if normalized(root.name) == scope.partition(':')[2]]
                     if scope != 'all' and len(roots) != 1:
                         raise FileAccessError('Уточни одну разрешённую папку по имени или укажи Загрузки.')
+                elif mode and scope == 'downloads':
+                    folder = self.folder_provider()
+                    details['configured_directory'] = str(folder)
+                    failure_status = 'invalid_scope'
+                    folder = _checked(folder)
+                    if not folder.is_dir():
+                        raise FileAccessError('Системная папка Загрузки отсутствует или недоступна.')
+                    failure_status = 'permission_required'
+                    roots = [folder]
                 else:
                     roots = self._scopes(scope)
                 if not roots:
@@ -493,8 +518,11 @@ class FileAccess:
                     raise FileAccessError('Поиск в этих папках не разрешён.')
                 inaccessible = len(roots) - len(searchable)
                 roots = [root for root in searchable if not any(other in root.parents for other in searchable)]
+                details['allowed_directories'] = [str(root) for root in roots]
+                counts['unapproved_root'] = inaccessible
                 if recursive and not self.personal_mode.enabled():
                     raise FileAccessError('Вложенные папки требуют режима личного компьютера.')
+                failure_status = 'incomplete_scan'
                 deadline, visited, rejected, candidates = started + 10, 0, 0, []
                 pending = [(root, root, 0) for root in roots]
                 inspected, unreadable, incomplete = 0, 0, bool(inaccessible)
@@ -509,53 +537,71 @@ class FileAccess:
                         with os.scandir(folder) as entries:
                             for item in entries:
                                 visited += 1
+                                details['visited'] = visited
                                 if visited > 20000 or time.monotonic() > deadline:
                                     raise FileAccessError('Поиск неполный: больше 20000 объектов или 10 секунд. Выбери более узкую папку.')
                                 path = Path(item.path)
                                 if not ordinary_path(path):
+                                    counts['protected'] += 1
                                     rejected += 1
                                     continue
                                 if not self.personal_mode.allows(path, 'search'):
+                                    counts['permission'] += 1
                                     rejected += 1
                                     continue
                                 if item.is_dir(follow_symlinks=False):
+                                    counts['directory'] += 1
                                     if recursive:
                                         try:
                                             _checked(path)
                                             pending.append((root, path, depth + 1))
                                         except (OSError, ValueError):
+                                            counts['unsafe_path'] += 1
                                             rejected += 1
                                     continue
-                                if (not any_format and path.suffix.casefold() not in extensions) or not item.is_file(follow_symlinks=False):
+                                if not item.is_file(follow_symlinks=False):
+                                    counts['not_regular'] += 1
+                                    continue
+                                if not any_format and path.suffix.casefold() not in extensions:
+                                    counts['extension'] += 1
                                     continue
                                 try:
                                     _checked(path)
                                     info = item.stat(follow_symlinks=False)
                                 except (OSError, ValueError):
+                                    counts['unsafe_path'] += 1
                                     rejected += 1
                                     continue
                                 if (mode is None and info.st_size > 64 * 1024 * 1024) or (min_size is not None and info.st_size < min_size) or (max_size is not None and info.st_size > max_size):
+                                    counts['size'] += 1
                                     continue
                                 if modified and not modified[0] <= info.st_mtime < modified[1]:
+                                    counts['modified'] += 1
                                     continue
                                 name = path.name.casefold().replace('ё', 'е')
                                 score, excerpt, snapshot = 0, None, None
                                 if mode == 'content':
                                     if not self.personal_mode.allows(path, 'read'):
+                                        counts['read_permission'] += 1
                                         unreadable += 1
                                         continue
                                     if inspected >= 100 or info.st_size > 10 * 1024 * 1024:
+                                        counts['extraction_limit'] += 1
                                         incomplete = True
                                         continue
                                     inspected += 1
                                     match, snapshot, partial = self._content_candidate(path, query)
                                     incomplete |= partial
+                                    if partial:
+                                        counts['extraction_partial'] += 1
                                     if not match:
+                                        counts['no_content_match'] += 1
                                         continue
                                     score, excerpt = match
                                 elif mode == 'name':
                                     score = filename_score(query, path, root)
                                     if query and not score:
+                                        counts['name'] += 1
                                         continue
                                 elif terms and not all(term in name for term in terms):
                                     continue
@@ -564,6 +610,7 @@ class FileAccess:
                                     raise FileAccessError('На этом диске время создания недоступно; выбери время изменения.')
                                 value = {'modified': info.st_mtime_ns, 'created': created, 'size': info.st_size, 'name': name, 'relevance': score}[sort_by]
                                 candidates.append((path, value, created, score, excerpt, snapshot, (info.st_size, info.st_mtime_ns)))
+                                details['total_matches'] = len(candidates)
                 # Stable tie order independent of platform directory enumeration.
                 candidates.sort(key=lambda row: (row[0].name.casefold(), str(row[0])))
                 candidates.sort(key=lambda row: row[1], reverse=order == 'desc')
@@ -574,7 +621,9 @@ class FileAccess:
                         reason += ' Документы без разрешения на чтение пропущены.'
                     if incomplete:
                         reason += ' Поиск неполный: часть документов или папок не удалось проверить.'
-                    return refused(action, None, reason, status='not_found')
+                    status = 'incomplete_scan' if incomplete else 'permission_required' if unreadable else 'not_found'
+                    details['scan_complete'] = not incomplete and not unreadable
+                    return failed(reason, status if mode else 'not_found')
                 new_count = min(limit, len(candidates))
                 excess = len(self._selected) + new_count - 256
                 if excess > 0 and mode:
@@ -624,6 +673,8 @@ class FileAccess:
                 first = files[0]
                 if mode:
                     text = f'{"По содержимому" if mode == "content" else "По имени и метаданным"}: найдено {len(candidates)}, показано {len(files)}.'
+                    if sort_by == 'modified' and scope == 'downloads':
+                        text += ' Порядок по времени изменения; время скачивания неизвестно.'
                     if unreadable:
                         text += ' Файлы без разрешения на чтение пропущены.'
                     if incomplete:
@@ -636,11 +687,15 @@ class FileAccess:
                     status_text=text,
                     data={**first, 'files': files, 'sort_by': sort_by, 'order': order, 'scope': scope,
                           'scan_complete': not incomplete, 'visited': visited, 'excluded': rejected, 'total_matches': len(candidates),
-                          **({'search_mode': mode} if mode else {})})
+                          **({'search_mode': mode, **details, 'excluded_by_reason': dict(counts), 'scan_complete': not incomplete and not unreadable,
+                              'reason': 'partial' if incomplete or unreadable else None} if mode else {})})
         except (OSError, ValueError, RuntimeError) as exc:
             self.personal_mode.record('search', str(scope), 'denied')
             reason = str(exc) if isinstance(exc, FileAccessError) else 'Не удалось полностью и безопасно прочитать область поиска.'
-            return refused(action, None, reason, status='permission_required' if 'разреш' in reason.casefold() or 'выключен' in reason else 'denied')
+            if mode and failure_status == 'invalid_scope':
+                reason = 'Не удалось открыть системную папку Загрузки. Проверь путь XDG.'
+            return failed(reason, failure_status if mode else
+                          'permission_required' if 'разреш' in reason.casefold() or 'выключен' in reason else 'denied')
 
     def _content_candidate(self, path, query):
         from .attachments import AttachmentError, MAX_FILE_BYTES, extract_document

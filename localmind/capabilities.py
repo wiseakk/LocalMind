@@ -7,6 +7,7 @@ OS identity and permissions before every side effect.
 from dataclasses import dataclass
 from datetime import datetime
 import os
+import re
 import sys
 
 from .results import ActionResult, refused
@@ -73,23 +74,36 @@ def _search(args, owner):
 
 def _smart_search(args, owner):
     from .file_access import READABLE_EXTENSIONS, file_access
-    from .smart_search import FORMATS, PRESENTATIONS, words, yesterday
+    from .smart_search import FORMATS, METADATA_FORMATS, PRESENTATIONS, words, yesterday
     mode, query, form, scope, sort, day = (args[key] for key in
                                           ('mode', 'query', 'format', 'scope', 'sort_by', 'day'))
-    if (mode not in ('name', 'content') or form not in FORMATS
+    literal_extension = form.removeprefix('ext:') if form.startswith('ext:') else ''
+    metadata_extension = form in METADATA_FORMATS or form in ('zip', '7z', 'rar', 'png', 'jpg', 'webp') or bool(literal_extension)
+    if (mode not in ('name', 'content') or (form not in FORMATS and not metadata_extension)
             or (scope not in ('approved', 'downloads', 'folder') and not scope.startswith('folder:'))
             or sort not in ('relevance', 'modified', 'size') or day not in ('any', 'yesterday')
             or (mode == 'content' and (not words(query) or form == 'presentation'))):
         return refused('files.smart_search', None, 'Недопустимые параметры поиска.')
-    if form == 'presentation':
+    if mode == 'content' and metadata_extension:
+        return refused('files.smart_search', None, 'Для этого формата доступен поиск по имени и метаданным. Поиск внутри файла не поддерживается.',
+                       status='unsupported_content_format')
+    if literal_extension:
+        extensions = ('.' + literal_extension,)
+    elif form == 'jpg':
+        extensions = ('.jpg', '.jpeg')
+    elif form in METADATA_FORMATS:
+        extensions = METADATA_FORMATS[form]
+    elif form == 'presentation':
         extensions = PRESENTATIONS
     elif form in ('document', 'any'):
         extensions = READABLE_EXTENSIONS | PRESENTATIONS if mode == 'name' else READABLE_EXTENSIONS
     else:
         extensions = ('.md', '.markdown') if form == 'md' else ('.' + form,)
+    if mode == 'name':
+        query = re.sub(r'^(?:по|про|на тему)\s+', '', query.strip(), flags=re.I)
     return file_access.search(owner, query=query, extensions=extensions,
         scope='all' if scope == 'approved' else scope, sort_by=sort,
-        recursive=scope != 'downloads', mode=mode, any_format=form == 'any' and mode == 'name',
+        recursive=True, mode=mode, any_format=form == 'any' and mode == 'name',
         modified=yesterday() if day == 'yesterday' else None)
 
 

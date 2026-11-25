@@ -93,7 +93,7 @@ def pc_intent(text, conversation, assessment):
         intent, error = parser(file_text)
         if intent or error:
             return intent, error, None
-    from .smart_search import search_request, followup
+    from .smart_search import search_request, followup, file_search_hints
     if conversation:
         smart_followup = followup(normalized, conversation)
         if smart_followup[0] or smart_followup[1]:
@@ -212,6 +212,8 @@ def pc_intent(text, conversation, assessment):
         if error:
             return None, str(error), None
         return ToolIntent('apps.close_window_safely', {'window_id': window_id}), None, Reference('window', window_id)
+    if file_search_hints(normalized):
+        return None, 'Уточни, какие файлы искать: укажи имя, тип или разрешённую папку.', None
     focus = re.fullmatch(polite + r'(?:покажи|активируй|сфокусируй|переключись на) (.+?)' + end, normalized, re.I)
     if focus:
         from .agent import _all_app_aliases
@@ -219,6 +221,8 @@ def pc_intent(text, conversation, assessment):
         matches = [key for key, aliases in _all_app_aliases().items()
                    if target == key.casefold() or target in [a.casefold() for a in aliases]]
         if len(matches) != 1:
+            if target and normalized.casefold().startswith('покажи ') and not matches:
+                return None, None, None
             return None, 'Уточни одно приложение из разрешённого каталога.', None
         return ToolIntent('apps.focus', {'app_id': matches[0]}), None, Reference('application', matches[0])
     return None, None, None

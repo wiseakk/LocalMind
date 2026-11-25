@@ -783,7 +783,7 @@ def prepare_reply(text: str, history: list | None = None, actions_authorized: bo
             result = prepare_file_read(prepared, result)
             if result.execution_status == 'confirmation_required':
                 base.update(confirmation_required=True, pending_operation=result.data)
-            base['steps'] = [{'intent': intent.name, 'selected_tool': intent.name,
+            base['steps'] = [{'intent': intent.name, 'source': 'deterministic', 'selected_tool': intent.name,
                 'resolved_target': result.resolved_target, 'arguments': intent.arguments,
                 'permission_decision': 'allowed' if result.success else result.execution_status,
                 'actual_result': result.execution_status, 'observed_state': result.observed_state,

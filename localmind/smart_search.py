@@ -7,7 +7,61 @@ import unicodedata
 PRESENTATIONS = frozenset(('.ppt', '.pptx', '.odp'))
 FORMATS = ('any', 'presentation', 'document', 'pdf', 'txt', 'md', 'docx', 'csv', 'json', 'tsv')
 SEARCH_ARGS = ('mode', 'query', 'format', 'scope', 'sort_by', 'day')
+METADATA_FORMATS = {
+    'archive': frozenset(('.zip', '.7z', '.rar', '.tar', '.gz', '.bz2', '.xz')),
+    'image': frozenset(('.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.svg', '.heic', '.avif')),
+}
+FORMAT_WORDS = {
+    'pdf': r'pdf|пдф\w*', 'zip': r'zip|зип\w*', '7z': r'7z', 'rar': r'rar|рар\w*',
+    'archive': r'архив\w*', 'png': r'png', 'jpg': r'jpe?g', 'webp': r'webp',
+    'image': r'картинк\w*|изображени\w*|фото\w*',
+    'presentation': r'презентаци\w*',
+}
+DOWNLOADS = r'загрузк\w*|downloads?|даунлоад\w*|скач[аи]\w*'
+SEARCH_LANGUAGE = r'найди|найдите|поищи|поищите|покажи|покажите|где|какие|отыщ\w*|ищи|выведи'
+
+
+def file_search_hints(text):
+    """Identify a read-only search domain and constraints expressed by the user."""
+    def has(pattern):
+        return re.search(r'\b(?:' + pattern + r')\b', text, re.I)
+
+    if not has(SEARCH_LANGUAGE) or has(r'откр\w*|удал\w*|перемести|запуст\w*|переименуй|закрой'):
+        return None
+    if has(r'если|когда|якобы|например|допустим'):
+        return None
+    if has(r'как|что такое') and not has(r'найди|поищи|покажи|отыщи'):
+        return None
+    formats = [key for key, pattern in FORMAT_WORDS.items() if has(pattern)]
+    specific = [key for key in formats if key in ('pdf', 'zip', '7z', 'rar', 'png', 'jpg', 'webp')]
+    explicit_extensions = [ext if ext in FORMATS else 'ext:' + ext for ext in
+                           (ext.casefold() for ext in
+                           re.findall(r'(?<![\w.])\.([a-z0-9]{1,16})(?![\w.])', text, re.I))]
+    formats = explicit_extensions or specific or formats
+    if not formats and not has(r'файл\w*|документ\w*|' + DOWNLOADS):
+        return None
+    content = bool(has(r'содержим\w*|внутри|написано|упомина\w*|говорится'))
+    recent = bool(has(r'последн\w*|недавно|свеж\w*|вчера'))
+    size = bool(has(r'крупн\w*|больш\w*|тяжел\w*'))
+    return {
+        'mode': ['content' if content else 'name'],
+        'format': formats or ['any'],
+        'scope': ['downloads' if has(DOWNLOADS) else 'approved'],
+        'sort_by': ['size' if size else 'modified' if recent else 'relevance'],
+        'day': ['yesterday' if has('вчера') else 'any'],
+    }
+
 WORDS = re.compile(r'[^\W_]+', re.UNICODE)
+
+
+def type_only_request(text):
+    """Detect listing requests that do not specify a name or topic."""
+    vocabulary = '|'.join((SEARCH_LANGUAGE, DOWNLOADS, *FORMAT_WORDS.values(),
+                           r'в|из|на|у|по|мне|я|мой|моя|мои|моих|пожалуйста|папк\w*|'
+                           r'файл\w*|документ\w*|последн\w*|свеж\w*|недавно|вчера|'
+                           r'больш\w*|тяжел\w*|крупн\w*|сам\w*|измен[её]н\w*'))
+    remainder = re.sub(r'(?<![\w.])\.[a-z0-9]{1,16}(?![\w.])', '', text, flags=re.I)
+    return not words(re.sub(r'\b(?:' + vocabulary + r')\b', '', remainder, flags=re.I))
 
 
 def normalized(value):

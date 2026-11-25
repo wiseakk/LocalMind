@@ -134,3 +134,60 @@ def test_named_roots_and_unsafe_targets(tmp_path, monkeypatch):
     doc.write_text('Новый текст.', encoding='utf-8')
     with pytest.raises(FileAccessError, match='изменился'):
         access.selected_info(conversation.id, key)
+
+
+def test_downloads_recurses_and_explains_empty_permission_and_invalid_scope(tmp_path):
+    root = tmp_path / 'Downloads'
+    root.mkdir()
+    nested = root / 'nested'
+    nested.mkdir()
+    write_pdf(nested / 'lecture.pdf', 'Physics')
+    (root / 'archive.zip').write_bytes(b'archive metadata fixture')
+    access = FileAccess(lambda: root)
+    assert access.search('owner', scope='downloads', mode='name').execution_status == 'permission_required'
+    access.set_folder_permission(True, access.folder_info()['fingerprint'])
+    pdf = access.search('owner', extensions=['pdf'], scope='downloads', mode='name', recursive=True)
+    assert pdf.success and pdf.data['files'][0]['filename'] == 'lecture.pdf'
+    assert pdf.data['allowed_directories'] == [str(root)]
+    assert pdf.to_dict()['data']['excluded_by_reason']['extension'] == 1
+    empty = access.search('owner', extensions=['rar'], scope='downloads', mode='name', recursive=True)
+    assert empty.execution_status == 'not_found' and empty.data['scan_complete']
+    assert empty.data['visited'] == 3 and empty.data['total_matches'] == 0
+    missing = FileAccess(lambda: root / 'missing').search('owner', scope='downloads', mode='name')
+    assert missing.execution_status == 'invalid_scope' and not missing.data['scan_complete']
+
+
+def test_conversational_file_search_uses_only_the_file_tool(tmp_path, monkeypatch):
+    import json
+    from localmind.capabilities import ToolIntent
+    from localmind.llm_planner import choose, offers, validates
+
+    access = FileAccess(lambda: tmp_path)
+    access.set_personal_mode(True, [str(tmp_path)])
+    monkeypatch.setattr('localmind.file_access.file_access', access)
+    (tmp_path / 'archive.zip').write_bytes(b'archive metadata fixture')
+    conversation = Conversation('owner', 0)
+
+    def chat(messages, tools, **kwargs):
+        props = json.loads(messages[-1]['content'])['available']['files.smart_search']['properties']
+        args = {key: field['enum'][0] if 'enum' in field else '' for key, field in props.items()}
+        return {'content': json.dumps({'calls': [{'tool': 'files.smart_search', 'arguments': args}]})}
+
+    for text in ('Покажи последние zip архив в загрузках', 'Покажи последние zip архивы в загрузках',
+                 'Найди зипы в даунлоадс', 'Какие архивы я недавно скачивал?', 'Покажи пдфки',
+                 'Найди последние PDF', 'Где мои презентации?', 'Поищи файлы по физике'):
+        allowed = offers(text, conversation)
+        assert set(allowed) == {'files.smart_search'}
+        intents, mode = choose(text, conversation, None, chat)
+        assert mode == 'schema' and len(intents) == 1
+        assert not validates(ToolIntent(intents[0].name, {**intents[0].arguments, 'scope': '/etc'}), allowed)
+        if 'zip' in text:
+            assert intents[0].arguments['format'] == 'zip'
+            assert intents[0].arguments['sort_by'] == 'modified'
+            from localmind.capabilities import registry
+            result = registry.execute(intents[0], intents[0], conversation.id)
+            assert result.success and result.data['files'][0]['filename'] == 'archive.zip'
+    assert not offers('Не открывай Steam', conversation)
+    assert not offers('Если найду последний PDF в Download', conversation)
+    field = offers('Где мои презентации?', conversation)['files.smart_search']['properties']['query']
+    assert field['enum'] == ['']
