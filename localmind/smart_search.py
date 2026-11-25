@@ -151,8 +151,10 @@ def search_request(text):
     mode, form, sort, day, query = 'name', 'any', 'relevance', 'any', ''
     if found := re.fullmatch(r'(?:файл(?:ы)?|документ(?:ы)?)\s*,?\s*(?:в\s+котор(?:ом|ых)\s+(?:написано|говорится|упоминается)|с\s+упоминанием)\s+(?:про\s+|о\s+)?(.+)', body, re.I):
         mode, query = 'content', found[1]
-    elif found := re.fullmatch(r'(?:презентацию|презентации)\s+(?:по\s+|про\s+)?(.+)', body, re.I):
-        form, query = 'presentation', found[1]
+    elif found := re.fullmatch(r'(?:(последнюю|новую)\s+)?(?:презентацию|презентации)\s+(?:по\s+|про\s+)?(.+)', body, re.I):
+        form, query = 'presentation', found[2]
+        if found[1]:
+            sort = 'modified'
     elif found := re.fullmatch(r'последние\s+(pdf|пдф)(?:[- ]файлы)?', body, re.I):
         form, sort = 'pdf', 'modified'
     elif re.fullmatch(r'(?:документы|файлы),?\s+измен[её]нные\s+вчера', body, re.I):

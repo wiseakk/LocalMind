@@ -95,6 +95,51 @@ class HyprlandWindowBackend:
     def inspect(self, target):
         return self.inspect_many((target,))[target]
 
+    def process_running(self, target):
+        """Return unknown if the application cannot be inspected safely."""
+        state = self.inspect(target).state
+        if state == 'unavailable':
+            return None
+        if state == 'visible_window':
+            return True
+        try:
+            for count, process in enumerate(Path('/proc').iterdir()):
+                if count > 32768:
+                    return None
+                if not process.name.isascii() or not process.name.isdecimal():
+                    continue
+                try:
+                    if process.stat().st_uid == os.getuid():
+                        image = Path(os.readlink(process / 'exe'))
+                        if _matches(target, image, int(process.name)):
+                            return True
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+                except OSError:
+                    return None
+        except OSError:
+            return None
+        return False
+
+    def shows_document(self, window, path):
+        path = Path(path)
+        process = Path('/proc') / str(window.pid)
+        try:
+            before = int((process / 'stat').read_text().rsplit(')', 1)[1].split()[19])
+            with (process / 'cmdline').open('rb') as stream:
+                argv = stream.read(16385)
+            after = int((process / 'stat').read_text().rsplit(')', 1)[1].split()[19])
+        except (OSError, ValueError, IndexError):
+            return False
+        if len(argv) > 16384 or before != window.created or before != after:
+            return False
+        args = argv.split(b'\0')[1:]
+        # A generic title alone never identifies a document. Require the exact
+        # local path in the verified viewer process and the matching title.
+        exact = os.fsencode(path) in args or path.as_uri().encode() in args
+        return exact and any(window.title == title or window.title.startswith(title + ' - ')
+                             or window.title.startswith(title + ' — ') for title in (path.name, path.stem))
+
     def _active(self):
         row = json.loads(_ipc('-j', 'activewindow'))
         return _window(row) if isinstance(row, dict) else None

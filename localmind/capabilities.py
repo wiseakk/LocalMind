@@ -52,6 +52,11 @@ def _open(args, owner):
     return _windows().open_app(args['app_id'], open_app)
 
 
+def _open_if_stopped(args, owner):
+    from .agent import open_app
+    return _windows().open_if_stopped(args['app_id'], open_app)
+
+
 def _latest(args, owner):
     from .file_access import file_access
     return file_access.find_latest(owner)
@@ -151,6 +156,8 @@ class CapabilityRegistry:
         from .smart_search import SEARCH_ARGS
         definitions = [
             Capability('apps.list_running', (), 'reviewed_request_and_app_grant', 'Список проверенных окон разрешённых приложений.', lambda a, o: _windows().list_running()),
+            Capability('apps.open_if_stopped', ('app_id',), 'fingerprint_bound_app_grant',
+                       'Запустить приложение, если проверенный процесс ещё не работает.', _open_if_stopped),
             Capability('apps.open', ('app_id',), 'fingerprint_bound_app_grant', 'Запустить разрешённое приложение или выбрать его проверенное окно.', _open),
             Capability('apps.focus', ('app_id',), 'fingerprint_bound_app_grant', 'Найти окно разрешённого приложения и один раз вывести на передний план; без always-on-top.', lambda a, o: _windows().focus_app(a['app_id'])),
             Capability('apps.focus_window', ('window_id',), 'verified_window_and_app_grant', 'Перевести проверенное окно на передний план, если Windows разрешает.', lambda a, o: _windows().focus_window(a['window_id'])),
@@ -220,7 +227,7 @@ class CapabilityRegistry:
                           'files.list_directory', 'files.describe_selected_file', 'files.prepare_mutation',
                           'devices.list_enabled'))
             if available():
-                linux.update(('apps.list_running', 'apps.focus', 'apps.focus_window'))
+                linux.update(('apps.list_running', 'apps.focus', 'apps.focus_window', 'apps.open_if_stopped'))
         return [{'name': t.name, 'arguments': t.schema(), 'permission': t.permission,
                  'available': t.name == 'set_light' or os.name == 'nt' or t.name in linux, 'description': t.description}
                 for t in self.tools.values()]

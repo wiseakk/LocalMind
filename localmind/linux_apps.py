@@ -22,7 +22,7 @@ FIXED_OPTIONS = {
     Path('/usr/bin/vesktop'): {('--ozone-platform=wayland',), ('--ozone-platform=x11',)},
 }
 ALIASES = {
-    'zen.desktop': ('зен', 'зэн', 'зен браузер', 'браузер зен'),
+    'zen.desktop': ('zen', 'зен', 'зэн', 'зен браузер', 'браузер зен'),
     'kitty.desktop': ('кити', 'терминал китти'),
     'vesktop.desktop': ('весктоп', 'весктопа', 'дискорд', 'discord'),
     'steam.desktop': ('стим', 'стима', 'стиме'),

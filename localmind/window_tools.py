@@ -333,6 +333,42 @@ class WindowTools:
                 data={'windows': windows, 'background_apps': background, 'unavailable_apps': sorted(set(unknown)),
                       'truncated': truncated})
 
+    def document_window(self, path):
+        if not hasattr(self.backend, 'shows_document'):
+            return None
+        # Only candidates bound to catalog permissions and a compositor
+        # identity can produce a window ID. Reused viewers may be unobservable.
+        with (self.policy._lock if self.policy is not None else nullcontext()), self._lock:
+            listed = self.list_running()
+            data = listed.data or {}
+            if data.get('truncated'):
+                return None
+            matches = []
+            for item in data.get('windows', []):
+                record = self._selections.get(item['window_id'])
+                if record and self.backend.shows_document(record.native, path):
+                    matches.append(record.id)
+            return matches[0] if len(matches) == 1 else None
+
+    def open_if_stopped(self, app_id, launcher):
+        action = 'apps.open_if_stopped'
+        if not hasattr(self.backend, 'process_running'):
+            return refused(action, app_id, 'Проверка фоновых процессов недоступна.', status='inspection_unavailable')
+        try:
+            with self.target_provider(app_id) as target:
+                self._check_policy(target, 'launch')
+                running = self.backend.process_running(target.path)
+                if running is None:
+                    return refused(action, app_id, 'Не удалось проверить процесс. Запуск пропущен.', status='inspection_unavailable')
+                if running:
+                    return ActionResult(True, action, app_id, 'observed', 'running_process',
+                                        status_text=f'{target.name} уже работает. Повторный запуск пропущен.')
+                check_cancelled()
+                result = launcher(app_id)
+                return replace(result, action=action)
+        except AppError as exc:
+            return refused(action, app_id, str(exc), status='denied')
+
     def select_app_window(self, app_id):
         result = self.list_running(app_id)
         windows = result.data['windows']

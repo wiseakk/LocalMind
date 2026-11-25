@@ -684,6 +684,10 @@ def prepare_reply(text: str, history: list | None = None, actions_authorized: bo
         base.update(answer='Анализ изображения по пути на диске пока не поддерживается. Прикрепи изображение к сообщению.',
                     engine='vision-unavailable')
         return prepared
+    if conversation and directory_intent is None:
+        from .natural_actions import prepare as prepare_natural_actions
+        if prepare_natural_actions(prepared, actions_authorized, assess_action, ollama_chat if llm_first else None):
+            return prepared
     if llm_first and conversation and directory_intent is None:
         from .llm_planner import prepare as prepare_tools
         if prepare_tools(prepared, actions_authorized, ollama_chat, has_document_context=bool(document_facts)):

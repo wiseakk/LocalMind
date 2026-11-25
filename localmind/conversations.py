@@ -303,6 +303,7 @@ class ConversationStore:
                            (now, key))
             conversation.history.clear()
             conversation.references.clear()
+            conversation.file_results = ()
             conversation.facts.clear()
             conversation.attachments.clear()
             conversation.focus, conversation.topic = None, ''
