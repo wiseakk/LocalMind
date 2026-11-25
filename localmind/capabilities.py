@@ -5,6 +5,7 @@ operation/target grounding before this boundary; adapters independently recheck
 OS identity and permissions before every side effect.
 """
 from dataclasses import dataclass
+from datetime import datetime
 import os
 import sys
 
@@ -28,7 +29,7 @@ class Capability:
 
     def schema(self):
         return {'type': 'object', 'additionalProperties': False,
-                'properties': {k: {'type': 'string', 'minLength': 1, 'maxLength':
+                'properties': {k: {'type': 'string', 'minLength': 0 if self.name == 'files.smart_search' and k == 'query' else 1, 'maxLength':
                     1024 if self.name == 'files.list_directory' or self.name == 'files.read_file' and k == 'relative_path'
                     else 512 if self.name == 'files.prepare_mutation' and k == 'filename' else 128} for k in self.arguments},
                 'required': list(self.arguments)}
@@ -70,6 +71,38 @@ def _search(args, owner):
                               scope='all' if args['scope'] == 'approved' else args['scope'], sort_by=args['sort_by'], order=args['order'])
 
 
+def _smart_search(args, owner):
+    from .file_access import READABLE_EXTENSIONS, file_access
+    from .smart_search import FORMATS, PRESENTATIONS, words, yesterday
+    mode, query, form, scope, sort, day = (args[key] for key in
+                                          ('mode', 'query', 'format', 'scope', 'sort_by', 'day'))
+    if (mode not in ('name', 'content') or form not in FORMATS
+            or (scope not in ('approved', 'downloads', 'folder') and not scope.startswith('folder:'))
+            or sort not in ('relevance', 'modified', 'size') or day not in ('any', 'yesterday')
+            or (mode == 'content' and (not words(query) or form == 'presentation'))):
+        return refused('files.smart_search', None, 'Недопустимые параметры поиска.')
+    if form == 'presentation':
+        extensions = PRESENTATIONS
+    elif form in ('document', 'any'):
+        extensions = READABLE_EXTENSIONS | PRESENTATIONS if mode == 'name' else READABLE_EXTENSIONS
+    else:
+        extensions = ('.md', '.markdown') if form == 'md' else ('.' + form,)
+    return file_access.search(owner, query=query, extensions=extensions,
+        scope='all' if scope == 'approved' else scope, sort_by=sort,
+        recursive=scope != 'downloads', mode=mode, any_format=form == 'any' and mode == 'name',
+        modified=yesterday() if day == 'yesterday' else None)
+
+
+def _metadata(args, owner):
+    from .file_access import file_access
+    from .results import _literal_name
+    info = file_access.selected_info(owner, args['file_id'])
+    modified = datetime.fromisoformat(info['modified_at']).astimezone().strftime('%d.%m.%Y %H:%M %Z')
+    return ActionResult(True, 'files.show_file_metadata', args['file_id'], 'observed', 'file_metadata',
+                        status_text=f"{_literal_name(info['filename'])} — {_literal_name(info['path'])}. Изменён {modified}.",
+                        data=info)
+
+
 def _read(args, owner):
     from .file_access import file_access
     return file_access.read_selected(owner, args['file_id'])
@@ -101,6 +134,7 @@ class CapabilityRegistry:
     def __init__(self):
         from .desktop_tools import open_settings, open_bookmark, open_workspace, prepare_mutation
         from .devices import list_enabled
+        from .smart_search import SEARCH_ARGS
         definitions = [
             Capability('apps.list_running', (), 'reviewed_request_and_app_grant', 'Список проверенных окон разрешённых приложений.', lambda a, o: _windows().list_running()),
             Capability('apps.open', ('app_id',), 'fingerprint_bound_app_grant', 'Запустить разрешённое приложение или выбрать его проверенное окно.', _open),
@@ -110,7 +144,10 @@ class CapabilityRegistry:
             Capability('apps.restore_window', ('window_id',), 'verified_window_and_app_grant', 'Восстановить проверенное окно.', lambda a, o: _windows().restore_window(a['window_id'])),
             Capability('apps.close_window_safely', ('window_id',), 'verified_window_and_safe_close_policy', 'Мягко закрыть безопасное окно; для документов объяснить ограничение.', lambda a, o: _windows().close_window_safely(a['window_id'])),
             Capability('files.find_latest_pdf_in_downloads', (), 'explicit_downloads_read_grant', 'Найти PDF по времени изменения, без вложенных папок.', _latest),
-            Capability('files.open_selected_file', ('file_id',), 'separate_exact_pdf_open_grant', 'Открыть выбранный неизменённый PDF.', _file),
+            Capability('files.open_selected_file', ('file_id',), 'separate_exact_file_open_grant', 'Открыть выбранный неизменённый документ.', _file),
+            Capability('files.smart_search', SEARCH_ARGS, 'approved_search_and_optional_read',
+                       'Поиск по имени, метаданным или тексту разрешённых файлов.', _smart_search),
+            Capability('files.show_file_metadata', ('file_id',), 'approved_search_scope', 'Показать путь и дату изменения выбранного файла.', _metadata),
             Capability('files.search', ('query', 'extension', 'scope', 'sort_by', 'order'), 'approved_read_scope', 'Поиск обычных файлов с фильтрами и порядком сортировки.', _search),
             Capability('files.read_selected_file', ('file_id',), 'approved_read_scope', 'Прочитать фактическое содержимое выбранного файла.', _read),
             Capability('files.read_file', ('scope', 'relative_path'), 'approved_read_scope', 'Прочитать точно указанный файл в сохранённой разрешённой области.', _read_file),
@@ -139,7 +176,7 @@ class CapabilityRegistry:
                     and all(type(v) is str and (0 < len(v) <= (1024 if intent.name == 'files.list_directory'
                             or intent.name == 'files.read_file' and k == 'relative_path'
                             else 512 if intent.name == 'files.prepare_mutation' and k == 'filename' else 128) or
-                            intent.name == 'files.search' and k in ('query', 'extension') and v == '' or
+                            intent.name in ('files.search', 'files.smart_search') and k in ('query', 'extension') and v == '' or
                             intent.name == 'files.prepare_mutation' and k in ('content', 'destination') and len(v) <= 128)
                             for k, v in intent.arguments.items()))
 
@@ -165,7 +202,7 @@ class CapabilityRegistry:
         if sys.platform == 'linux':
             from .hyprland_windows import available
             linux.update(('apps.open', 'files.search', 'files.read_selected_file', 'files.read_file',
-                          'files.find_latest_pdf_in_downloads',
+                          'files.find_latest_pdf_in_downloads', 'files.open_selected_file', 'files.smart_search', 'files.show_file_metadata',
                           'files.list_directory', 'files.describe_selected_file', 'files.prepare_mutation',
                           'devices.list_enabled'))
             if available():

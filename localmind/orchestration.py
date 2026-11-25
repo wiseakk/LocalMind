@@ -93,6 +93,14 @@ def pc_intent(text, conversation, assessment):
         intent, error = parser(file_text)
         if intent or error:
             return intent, error, None
+    from .smart_search import search_request, followup
+    if conversation:
+        smart_followup = followup(normalized, conversation)
+        if smart_followup[0] or smart_followup[1]:
+            return smart_followup
+    smart = search_request(normalized)
+    if smart:
+        return smart, None, None
     if re.search(r'[«»“”"`]|\b(?:если|когда)\b', normalized, re.I):
         return None, None, None
     latest = latest_download_request(file_text)

@@ -185,6 +185,12 @@ class FilePermissionRequest(ConversationRequest):
     file_id: str = Field(min_length=20, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
     allowed: bool
 
+class FileResultRequest(ConversationRequest):
+    file_id: str = Field(min_length=20, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
+    operation: Literal['open', 'metadata']
+    server_instance: str = Field(min_length=32, max_length=32)
+
+
 class SourcePermissionRequest(BaseModel):
     source_id: str = Field(min_length=1, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
     allowed: bool
@@ -675,6 +681,33 @@ def confirm_file_operation(data: MutationConfirmation, x_localmind_key: Annotate
             conversations.release(conversation)
 
 
+@app.post('/api/files/result')
+def file_result(data: FileResultRequest, x_localmind_key: Annotated[str | None, Header()] = None):
+    authorize(x_localmind_key)
+    from .capabilities import ToolIntent, registry
+    from .conversations import Reference
+    if data.server_instance != SERVER_INSTANCE:
+        raise HTTPException(409, 'Сервер перезапущен. Повтори поиск.')
+    conversation = None
+    try:
+        conversation = conversations.acquire(data.conversation_id)
+        intent = ToolIntent('files.show_file_metadata', {'file_id': data.file_id})
+        verified = registry.execute(intent, intent, conversation.id)
+        if not verified.success:
+            return verified.to_dict()
+        conversation.references['file'] = Reference('file', data.file_id)
+        conversation.focus = 'file'
+        if data.operation == 'open':
+            intent = ToolIntent('files.open_selected_file', {'file_id': data.file_id})
+            return registry.execute(intent, intent, conversation.id).to_dict()
+        return verified.to_dict()
+    except ConversationError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    finally:
+        if conversation:
+            conversations.release(conversation)
+
+
 @app.post('/api/files/open-permission')
 def file_permission(data: FilePermissionRequest, x_localmind_key: Annotated[str | None, Header()] = None):
     authorize(x_localmind_key)
@@ -684,7 +717,7 @@ def file_permission(data: FilePermissionRequest, x_localmind_key: Annotated[str 
         file_access.set_open_permission(conversation.id, data.file_id, data.allowed)
         return {'ok': True}
     except (FileAccessError, ConversationError, OSError) as exc:
-        raise HTTPException(409, 'Файл или разговор изменился. Выбери и разреши PDF повторно.') from exc
+        raise HTTPException(409, 'Файл или разговор изменился. Выбери и разреши документ повторно.') from exc
     finally:
         if conversation:
             conversations.release(conversation)

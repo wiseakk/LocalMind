@@ -127,6 +127,71 @@ function renderFileConfirmation(chip, result, value) {
   }
   box.append(actions,note);chip.append(box);
 }
+function renderFileResults(el, files, value) {
+  const list = document.createElement('ol');
+  list.className = 'file-result-details file-search-results';
+  const owner = value.conversation_id || conversationId;
+  const instance = value.server_instance || serverInstance;
+  for (const file of files) {
+    const row = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = file.filename;
+    const meta = document.createElement('div');
+    const modified = new Date(file.modified_at).toLocaleString('ru-RU');
+    const size = new Intl.NumberFormat('ru-RU').format(file.size_bytes);
+    const relevance = file.relevance == null ? '' : ` · Релевантность ${file.relevance}/100`;
+    meta.textContent = `${file.type} · ${size} Б · ${modified}${relevance}`;
+    const location = document.createElement('div');
+    location.textContent = file.location;
+    row.append(name, meta, location);
+    if (file.excerpt) {
+      const excerpt = document.createElement('blockquote');
+      excerpt.textContent = file.excerpt;
+      row.append(excerpt);
+    }
+    const status = document.createElement('div');
+    status.setAttribute('role', 'status');
+    const actions = document.createElement('div');
+    actions.className = 'file-search-actions';
+    for (const [operation, label] of [['open', 'Открыть'], ['metadata', 'Показать расположение']]) {
+      if (operation === 'open' && !file.can_open) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = label;
+      button.dataset.pcAction = 'file';
+      button.dataset.actionOwner = owner;
+      button.dataset.actionInstance = instance;
+      button.addEventListener('click', async () => {
+        if (busy || resetting || owner !== conversationId || instance !== serverInstance) return;
+        lock(true);
+        try {
+          const response = await checked(await fetch('/api/files/result', {
+            method: 'POST', headers: jsonHeaders(), body: JSON.stringify({
+              conversation_id: owner, server_instance: instance, file_id: file.file_id, operation
+            })
+          }));
+          const result = await response.json();
+          status.textContent = result.success && operation === 'metadata'
+            ? result.data.path : result.status_text;
+          if (result.execution_status === 'permission_required') {
+            $('appsDialog').showModal();
+            loadFilePermissions();
+          }
+        } catch (error) {
+          status.textContent = error.message;
+        } finally {
+          lock(false);
+        }
+      });
+      actions.append(button);
+    }
+    row.append(actions, status);
+    list.append(row);
+  }
+  el.append(list);
+}
+
 function renderStatus(el, value) {
   window.localmindScene?.toolResults(value.action_results);
   el.querySelectorAll('.action-chip').forEach(x=>x.remove());
@@ -143,7 +208,9 @@ function renderStatus(el, value) {
     const actual=result.observed_state&&result.execution_status!=='request_accepted'?' · Наблюдение: '+(observed[result.observed_state] || result.observed_state):'';
     chip.textContent = (result.mode==='DEMO'?'ДЕМО · симуляция · ':'') + target + ' · ' + (result.success ? states[result.execution_status] || result.status_text || 'Проверка завершена' : result.error || result.status_text || 'Действие не выполнено')+actual;
     el.insertBefore(chip, el.querySelector('.rendered-message')); 
-    if(result.success&&fileTool&&result.data?.filename){
+    if (result.success && result.action === 'files.smart_search') {
+      renderFileResults(el, result.data.files, value);
+    } else if(result.success&&fileTool&&result.data?.filename){
       const details=document.createElement('details');details.className='file-result-details';
       const summary=document.createElement('summary');summary.textContent='Метаданные выбранного файла'+(result.data.files?.length>1?' и другие совпадения':'');
       const exact=document.createElement('pre');const {files,file_id,...selected}=result.data;exact.textContent=JSON.stringify(selected,null,2);details.append(summary,exact);
@@ -537,7 +604,7 @@ async function loadFilePermissions() {
     fileControls.replaceChildren();
     const label=document.createElement('label');label.className='check';
     const allow=document.createElement('input');allow.type='checkbox';allow.checked=data.folder.allowed;
-    const title=document.createElement('span');title.textContent='Разрешить чтение PDF в Загрузках (без вложенных папок)';label.append(allow,title);
+    const title=document.createElement('span');title.textContent='Разрешить поиск и чтение в Загрузках';label.append(allow,title);
     const path=document.createElement('p');path.textContent=data.folder.path;
     allow.addEventListener('change',async()=>{allow.disabled=true;try{
       await checked(await fetch('/api/files/folder-permission',{method:'POST',headers:jsonHeaders(),body:JSON.stringify({allowed:allow.checked,fingerprint:data.folder.fingerprint})}));
@@ -549,7 +616,7 @@ async function loadFilePermissions() {
       const detail=document.createElement('p');detail.textContent=`${selected.filename} · изменён ${selected.modified_at} · ${selected.path}`;
       const openLabel=document.createElement('label');openLabel.className='check';
       const open=document.createElement('input');open.type='checkbox';open.checked=selected.open_allowed;
-      const caption=document.createElement('span');caption.textContent='Разрешить Windows открыть именно этот PDF';openLabel.append(open,caption);
+      const caption=document.createElement('span');caption.textContent='Разрешить открытие именно этого документа';openLabel.append(open,caption);
       open.addEventListener('change',async()=>{open.disabled=true;try{
         await checked(await fetch('/api/files/open-permission',{method:'POST',headers:jsonHeaders(),body:JSON.stringify({conversation_id:conversationId,file_id:selected.file_id,allowed:open.checked})}));
       }catch(e){open.checked=!open.checked;showError(e.message)}finally{open.disabled=false}});

@@ -792,9 +792,11 @@ def prepare_reply(text: str, history: list | None = None, actions_authorized: bo
                 # A failed attempt still establishes what "его" refers to;
                 # the next attempt must pass permission checks again.
                 prepared.reference = reference
+            if reference and reference.kind == 'file' and result.execution_status == 'permission_required':
+                prepared.reference = reference
             if result.success:
                 prepared.reference = reference
-                if intent.name in ('files.find_latest_pdf_in_downloads', 'files.search', 'files.read_file') and result.data and result.data.get('file_id'):
+                if intent.name in ('files.find_latest_pdf_in_downloads', 'files.search', 'files.smart_search', 'files.read_file') and result.data and result.data.get('file_id'):
                     prepared.reference = Reference('file', result.data['file_id'])
                 elif intent.name == 'apps.open':
                     prepared.reference = Reference('application', intent.arguments['app_id'])

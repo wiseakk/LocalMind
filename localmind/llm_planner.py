@@ -19,6 +19,7 @@ from .results import ActionResult, refused, output_channels, file_output
 from .action_journal import journal
 from .model_manager import LocalModelUnavailable
 from .file_requests import SUMMARY_PREFIX, latest_download_request
+from .smart_search import search_request, followup
 
 OPEN = r'откр\w*|запус\w*|запуст\w*'
 FOCUS = r'вывед\w*|вывести|передний\s+план|сфокус\w*|активир\w*|поверх\s+окон'
@@ -40,7 +41,7 @@ def actionable(text):
         return False
     if META_ACTION_CONTEXT.search(text):
         return False
-    if latest_download_request(text):
+    if search_request(text) or latest_download_request(text):
         return True
     # Read-only questions about selected documents/devices remain possible.
     if INFO_PREFIX.search(text) and not has(text, READ):
@@ -63,7 +64,8 @@ def offers(text, conversation):
     if not actionable(text):
         return {}
     from .file_requests import read_request, delete_request
-    for parser in (read_request, delete_request, lambda value: (latest_download_request(value), None)):
+    for parser in (read_request, delete_request, lambda value: (search_request(value), None),
+                   lambda value: (latest_download_request(value), None)):
         intent, error = parser(text)
         if intent:
             return {intent.name: {'type': 'object', 'additionalProperties': False,
@@ -244,7 +246,7 @@ def prepare(prepared, actions_authorized, chat, *, has_document_context=False):
     """Return True if handled; False allows the proven conventional fallback."""
     text, conversation = prepared.text, prepared.conversation
     from .orchestration import status_request
-    if not conversation or status_request(text):
+    if not conversation or status_request(text) or any(followup(text, conversation)):
         return False
     if not actionable(text):
         from .agent import INFO_PREFIX, META_ACTION_CONTEXT
@@ -301,7 +303,7 @@ def prepare(prepared, actions_authorized, chat, *, has_document_context=False):
         return True
     if not intents:
         from .file_requests import read_request, delete_request
-        if latest_download_request(text) or any(intent or error for intent, error in (read_request(text), delete_request(text))):
+        if search_request(text) or latest_download_request(text) or any(intent or error for intent, error in (read_request(text), delete_request(text))):
             return False  # Exact user target still passes the live controller.
         prepared.initial.update(answer='Не удалось выбрать разрешённое действие. Уточните цель или проверьте доступ в настройках.', engine='tool-policy')
         return True

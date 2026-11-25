@@ -32,6 +32,7 @@ async function setup(result,confirmationHandler){
     }
     if(url==='/api/files/confirm')return confirmationHandler?confirmationHandler(body):Response.json({success:body.approved,
       execution_status:body.approved?'observed':'cancelled',status_text:body.approved?'Файл удалён.':'Операция отменена.'});
+    if(url==='/api/files/result')return Response.json({success:true,data:{path:target}});
     if(url==='/api/windows/select')return Response.json({success:true});
     return Response.json({});
   };
@@ -88,5 +89,22 @@ async function setup(result,confirmationHandler){
     assert.deepEqual(env.requests.find(r=>r.url==='/api/windows/select').body,{conversation_id:owner,window_id:'win-'+'2'.repeat(32)});
     assert.equal(buttons[0].getAttribute('aria-pressed'),'false');
   }finally{env.w.close();}
+  const fileId='f'.repeat(32);
+  const file=await setup({success:true,action:'files.smart_search',execution_status:'observed',status_text:'Найден файл.',
+    data:{filename:'fixture.txt',files:[{file_id:fileId,filename:'<img src=x>.txt',location:'<img src=y>',
+      modified_at:'2026-11-25T09:00:00+00:00',size_bytes:50,type:'txt',relevance:100,excerpt:'<img src=z>',can_open:true}]}});
+  try{
+    const list=file.d.querySelector('.file-search-results');
+    assert.equal(list.querySelector('img'),null);
+    assert.equal(list.querySelector('strong').textContent,'<img src=x>.txt');
+    assert.equal(list.querySelector('blockquote').textContent,'<img src=z>');
+    const buttons=list.querySelectorAll('button');
+    assert.equal(buttons.length,2);
+    buttons[1].click();await until(()=>list.querySelector('[role=status]').textContent===target);
+    assert.deepEqual(file.requests.find(r=>r.url==='/api/files/result').body,
+      {conversation_id:owner,server_instance:'a'.repeat(32),file_id:fileId,operation:'metadata'});
+    await file.restart();
+    assert.ok([...buttons].every(button=>button.disabled));
+  }finally{file.w.close();}
   console.log('PASS action controls: confirm/cancel, exact owner, one shot, expiry, restart, lost response, safe window selection');
 })().catch(error=>{console.error(error);process.exitCode=1;});

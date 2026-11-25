@@ -56,11 +56,13 @@ def file_output(result):
                   if result.data.get('sort_by') == 'modified' or result.action == 'files.find_latest_pdf_in_downloads' else '')
         return ('Выбран файл: ' + name + '.' + timing + ' Подробности и другие совпадения — ниже.',
                 'Найден ' + filename_description(name) + '.')
+    if result.action == 'files.smart_search':
+        return str(result), str(result)
     if result.action == 'files.describe_selected_file':
         return name, filename_description(name)
     if result.action == 'files.open_selected_file':
         # Keep the adapter's distinction between accepted and observed opening.
-        prefix = 'Окно документа обнаружено: ' if result.observed_state == 'visible_window' else 'Запрос открытия передан Windows: '
+        prefix = 'Окно документа обнаружено: ' if result.observed_state == 'visible_window' else 'Запрос открытия передан системе: '
         return str(result), prefix + filename_description(name) + '.'
     return None
 

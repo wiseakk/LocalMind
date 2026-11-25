@@ -77,9 +77,9 @@ def _identity(path):
     return info.st_dev, info.st_ino
 
 
-def _metadata_stamp(path):
+def _metadata_stamp(path, *, allow_large=False):
     info = path.stat(follow_symlinks=False)
-    if not stat.S_ISREG(info.st_mode) or info.st_size > 64 * 1024 * 1024:
+    if not stat.S_ISREG(info.st_mode) or (not allow_large and info.st_size > 64 * 1024 * 1024):
         raise FileAccessError('Нужен обычный документ до 64 МиБ.')
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
             info.st_ctime_ns, getattr(info, 'st_birthtime_ns', None))
@@ -177,7 +177,7 @@ def _stream_fingerprint(source, suffix):
     before = os.fstat(source.fileno())
     if not stat.S_ISREG(before.st_mode) or before.st_size > 64 * 1024 * 1024:
         raise FileAccessError('Документ должен быть обычным файлом размером до 64 МБ.')
-    if suffix not in READABLE_EXTENSIONS:
+    if suffix not in OPENABLE_EXTENSIONS:
         raise FileAccessError('Тип файла не поддерживается для безопасного чтения и открытия.')
     digest = hashlib.sha256()
     total, deadline = 0, time.monotonic() + 5
@@ -214,6 +214,7 @@ class SelectedFile:
 
 
 READABLE_EXTENSIONS = frozenset(('.pdf', '.txt', '.md', '.markdown', '.docx', '.csv', '.json', '.tsv'))
+OPENABLE_EXTENSIONS = READABLE_EXTENSIONS | (frozenset(('.pptx', '.odp')) if sys.platform == 'linux' else frozenset())
 
 
 class FileAccess:
@@ -221,10 +222,12 @@ class FileAccess:
         from .personal_permissions import PersonalMode
         self.folder_provider = folder_provider
         self.opener = opener or self._open
+        self._linux_portal = opener is None and sys.platform == 'linux'
         self.observer = observer
         self._lock = RLock()
         self._folder_grant = None
         self._selected, self._grants = {}, set()
+        self._smart_selections = {}
         self._invalidations = {}  # bounded denial reasons, never retained grants
         self.personal_mode = PersonalMode(persistence)
         self._policy_generation = self.personal_mode.generation
@@ -240,6 +243,7 @@ class FileAccess:
         while len(self._invalidations) > 256:
             self._invalidations.pop(next(iter(self._invalidations)))
         self._selected.clear()
+        self._smart_selections.clear()
         self._grants.clear()
 
     def personal_info(self):
@@ -257,7 +261,7 @@ class FileAccess:
     @staticmethod
     def _open(path):
         if os.name != 'nt':
-            raise FileAccessError('Открытие документов поддерживается только в Windows.')
+            raise FileAccessError('Для открытия документа нужен системный обработчик.')
         from .apps import _open_document
         _open_document(path)
 
@@ -349,7 +353,7 @@ class FileAccess:
     def _verify_selected(self, selected):
         path = _checked(selected.path)
         if selected.digest is None:
-            return _metadata_stamp(path) == selected.stamp
+            return _metadata_stamp(path, allow_large=True) == selected.stamp
         return _fingerprint(path) == (selected.stamp, selected.digest)
 
     def _selection(self, owner, file_id, operation='search'):
@@ -386,7 +390,7 @@ class FileAccess:
             with _locked_path(selected.path):
                 if not self._verify_selected(selected):
                     self._grants.discard(file_id)
-                    raise FileAccessError('PDF изменился. Найди и разреши файл повторно.')
+                    raise FileAccessError('Документ изменился. Найди и разреши файл повторно.')
                 self._grants.add(file_id)
 
     def open_selected(self, owner, file_id):
@@ -398,17 +402,27 @@ class FileAccess:
                     return refused(action, file_id, 'Разреши открытие этого документа в настройках файлов или включи режим личного компьютера.', status='permission_required')
                 with _locked_path(selected.path):
                     self._selection(owner, file_id, 'open')
-                    if not self._verify_selected(selected):
-                        self._grants.discard(file_id)
-                        raise FileAccessError('Файл изменился.')
-                    self.opener(selected.path)
+                    if self._linux_portal:
+                        if selected.path.suffix.casefold() not in OPENABLE_EXTENSIONS or not selected.digest:
+                            raise FileAccessError('Для открытия нужен проверенный документ поддерживаемого формата и разрешение на чтение.')
+                        from .linux_file_portal import open_document
+                        with _read_handle(selected.path, selected.stamp[:2]) as source:
+                            if _stream_fingerprint(source, selected.path.suffix.casefold()) != (selected.stamp, selected.digest):
+                                self._grants.discard(file_id)
+                                raise FileAccessError('Файл изменился. Найди его повторно.')
+                            open_document(source.fileno())
+                    else:
+                        if not self._verify_selected(selected):
+                            self._grants.discard(file_id)
+                            raise FileAccessError('Файл изменился. Найди его повторно.')
+                        self.opener(selected.path)
                     self.personal_mode.record('open', selected.path, 'request_accepted')
                     observed = self.observer(selected.path) if self.observer else None
                     if observed:
                         return ActionResult(True, action, file_id, 'observed', observed_state='visible_window',
                             status_text=f'Окно документа {selected.path.name} обнаружено.', data=selected.public())
                     return ActionResult(True, action, file_id, 'request_accepted',
-                        status_text=f'Команда открытия {selected.path.name} передана Windows; появление окна не проверено.',
+                        status_text=f'Команда открытия {selected.path.name} передана {"системному порталу Linux" if self._linux_portal else "Windows"}; появление окна не проверено.',
                         data=selected.public())
         except (OSError, ValueError, RuntimeError) as exc:
             reason = str(exc) if isinstance(exc, FileAccessError) else 'Не удалось безопасно открыть выбранный документ. Найди и разреши файл повторно.'
@@ -427,17 +441,20 @@ class FileAccess:
         return [roots[scope]]
 
     def search(self, owner, query='', extensions=None, scope='downloads', sort_by='modified', order='desc',
-               recursive=False, limit=10, min_size=None, max_size=None):
+               recursive=False, limit=10, min_size=None, max_size=None, *,
+               mode=None, modified=None, any_format=False):
         """Only declared scope IDs and data filters are accepted; no executable paths.
 
         A truncated or inaccessible scan never establishes a global oldest/newest.
         Results are references to immutable identities, not model-supplied paths.
         """
         from .personal_permissions import ordinary_path
-        action, started = 'files.search', time.monotonic()
+        from .smart_search import PRESENTATIONS, filename_score, normalized
+        from .generation import check_cancelled
+        action, started = ('files.smart_search' if mode else 'files.search'), time.monotonic()
         try:
             if (not isinstance(owner, str) or not owner or not isinstance(query, str) or len(query) > 500
-                    or sort_by not in ('modified', 'created', 'size', 'name') or order not in ('asc', 'desc')
+                    or sort_by not in ('modified', 'created', 'size', 'name', 'relevance') or order not in ('asc', 'desc')
                     or type(recursive) is not bool or type(limit) is not int or not 1 <= limit <= 20
                     or not isinstance(scope, str)):
                 raise FileAccessError('Некорректные параметры поиска.')
@@ -446,25 +463,44 @@ class FileAccess:
                     raise FileAccessError('Предел размера должен быть от 0 до 64 МиБ.')
             if min_size is not None and max_size is not None and min_size > max_size:
                 raise FileAccessError('Минимальный размер больше максимального.')
+            supported = READABLE_EXTENSIONS | PRESENTATIONS if mode == 'name' else READABLE_EXTENSIONS
+            if mode not in (None, 'name', 'content') or (mode == 'content' and not query):
+                raise FileAccessError('Некорректный режим поиска.')
             if extensions is None:
                 extensions = READABLE_EXTENSIONS
-            if not isinstance(extensions, (tuple, list, set, frozenset)) or not 1 <= len(extensions) <= len(READABLE_EXTENSIONS):
+            if not isinstance(extensions, (tuple, list, set, frozenset)) or not 1 <= len(extensions) <= len(supported):
                 raise FileAccessError('Укажи поддерживаемые расширения документов.')
             extensions = {'.' + x.lower().lstrip('.') for x in extensions if isinstance(x, str)}
-            if not extensions or not extensions <= READABLE_EXTENSIONS:
+            if not extensions or not extensions <= supported:
                 raise FileAccessError('Исполняемые и неподдерживаемые файлы исключены.')
             stop = {'найди', 'найти', 'файл', 'файлы', 'документ', 'документы', 'папке', 'самый',
                     'последний', 'старый', 'новый', 'pdf', 'downloads', 'скачал', 'который', 'пожалуйста', 'мне'}
             terms = [x for x in re.findall(r'[\w-]+', query.casefold().replace('ё', 'е')) if x not in stop and len(x) > 1]
             with self._lock, self.personal_mode._lock:
-                roots = self._scopes(scope)
                 self._sync_policy()
+                if mode and (scope == 'all' or scope == 'folder' or scope.startswith('folder:')):
+                    roots = list(self.personal_mode.roots().values())
+                    if scope.startswith('folder:'):
+                        roots = [root for root in roots if normalized(root.name) == scope.partition(':')[2]]
+                    if scope != 'all' and len(roots) != 1:
+                        raise FileAccessError('Уточни одну разрешённую папку по имени или укажи Загрузки.')
+                else:
+                    roots = self._scopes(scope)
+                if not roots:
+                    raise FileAccessError('Разреши папку в настройках доступа или укажи разрешённые Загрузки.')
+                searchable = [root for root in roots if self.personal_mode.allows(root, 'search')]
+                if not searchable:
+                    raise FileAccessError('Поиск в этих папках не разрешён.')
+                inaccessible = len(roots) - len(searchable)
+                roots = [root for root in searchable if not any(other in root.parents for other in searchable)]
                 if recursive and not self.personal_mode.enabled():
                     raise FileAccessError('Вложенные папки требуют режима личного компьютера.')
                 deadline, visited, rejected, candidates = started + 10, 0, 0, []
-                pending = [(root, 0) for root in roots]
+                pending = [(root, root, 0) for root in roots]
+                inspected, unreadable, incomplete = 0, 0, bool(inaccessible)
                 while pending:
-                    folder, depth = pending.pop()
+                    root, folder, depth = pending.pop()
+                    check_cancelled()
                     if depth > 32 or time.monotonic() > deadline:
                         raise FileAccessError('Поиск неполный: превышен предел времени или глубины. Выбери более узкую папку.')
                     with _locked_path(folder, True):
@@ -486,11 +522,11 @@ class FileAccess:
                                     if recursive:
                                         try:
                                             _checked(path)
-                                            pending.append((path, depth + 1))
+                                            pending.append((root, path, depth + 1))
                                         except (OSError, ValueError):
                                             rejected += 1
                                     continue
-                                if path.suffix.casefold() not in extensions or not item.is_file(follow_symlinks=False):
+                                if (not any_format and path.suffix.casefold() not in extensions) or not item.is_file(follow_symlinks=False):
                                     continue
                                 try:
                                     _checked(path)
@@ -498,50 +534,135 @@ class FileAccess:
                                 except (OSError, ValueError):
                                     rejected += 1
                                     continue
-                                if info.st_size > 64 * 1024 * 1024 or (min_size is not None and info.st_size < min_size) or (max_size is not None and info.st_size > max_size):
+                                if (mode is None and info.st_size > 64 * 1024 * 1024) or (min_size is not None and info.st_size < min_size) or (max_size is not None and info.st_size > max_size):
+                                    continue
+                                if modified and not modified[0] <= info.st_mtime < modified[1]:
                                     continue
                                 name = path.name.casefold().replace('ё', 'е')
-                                if terms and not all(term in name for term in terms):
+                                score, excerpt, snapshot = 0, None, None
+                                if mode == 'content':
+                                    if not self.personal_mode.allows(path, 'read'):
+                                        unreadable += 1
+                                        continue
+                                    if inspected >= 100 or info.st_size > 10 * 1024 * 1024:
+                                        incomplete = True
+                                        continue
+                                    inspected += 1
+                                    match, snapshot, partial = self._content_candidate(path, query)
+                                    incomplete |= partial
+                                    if not match:
+                                        continue
+                                    score, excerpt = match
+                                elif mode == 'name':
+                                    score = filename_score(query, path, root)
+                                    if query and not score:
+                                        continue
+                                elif terms and not all(term in name for term in terms):
                                     continue
                                 created = getattr(info, 'st_birthtime_ns', info.st_ctime_ns if os.name == 'nt' else None)
                                 if sort_by == 'created' and created is None:
                                     raise FileAccessError('На этом диске время создания недоступно; выбери время изменения.')
-                                value = {'modified': info.st_mtime_ns, 'created': created, 'size': info.st_size, 'name': name}[sort_by]
-                                candidates.append((path, value, created))
+                                value = {'modified': info.st_mtime_ns, 'created': created, 'size': info.st_size, 'name': name, 'relevance': score}[sort_by]
+                                candidates.append((path, value, created, score, excerpt, snapshot, (info.st_size, info.st_mtime_ns)))
                 # Stable tie order independent of platform directory enumeration.
                 candidates.sort(key=lambda row: (row[0].name.casefold(), str(row[0])))
                 candidates.sort(key=lambda row: row[1], reverse=order == 'desc')
                 if not candidates:
                     self.personal_mode.record('search', scope, 'not_found')
-                    return refused(action, None, 'Подходящие документы в выбранной области не найдены.', status='not_found')
-                if len(self._selected) + min(limit, len(candidates)) > 256:
+                    reason = 'Подходящие документы в выбранной области не найдены.'
+                    if mode == 'content' and unreadable:
+                        reason += ' Документы без разрешения на чтение пропущены.'
+                    if incomplete:
+                        reason += ' Поиск неполный: часть документов или папок не удалось проверить.'
+                    return refused(action, None, reason, status='not_found')
+                new_count = min(limit, len(candidates))
+                excess = len(self._selected) + new_count - 256
+                if excess > 0 and mode:
+                    for file_id in list(self._smart_selections)[:excess]:
+                        self._smart_selections.pop(file_id)
+                        self._selected.pop(file_id)
+                        self._grants.discard(file_id)
+                if len(self._selected) + new_count > 256:
                     raise FileAccessError('Слишком много выбранных файлов. Начни новый сеанс доступа.')
                 files, selections = [], []
-                for path, _, created in candidates[:limit]:
+                for path, _, created, score, excerpt, snapshot, metadata in candidates[:limit]:
                     if time.monotonic() > started + 20:
                         raise FileAccessError('Проверка результатов превысила 20 секунд. Сузь поиск.')
                     with _locked_path(path):
-                        stamp, digest = self._search_snapshot(_checked(path))
+                        path = _checked(path)
+                        if mode:
+                            stamp, digest = _metadata_stamp(path, allow_large=True), None
+                            if (path.suffix.casefold() in OPENABLE_EXTENSIONS and stamp[2] <= 64 * 1024 * 1024
+                                    and self.personal_mode.allows(path, 'read')):
+                                try:
+                                    stamp, digest = self._search_snapshot(path)
+                                except (OSError, FileAccessError):
+                                    incomplete = True
+                        else:
+                            stamp, digest = self._search_snapshot(path)
+                        if (mode and stamp[2:4] != metadata) or (snapshot and snapshot != (stamp, digest)):
+                            incomplete = True
+                            continue
                     selected = SelectedFile(secrets.token_urlsafe(24), owner, path, stamp, digest, created)
                     selections.append(selected)
-                    files.append(selected.public())
+                    row = selected.public()
+                    if mode:
+                        row.update(location=str(path.parent), type=path.suffix.casefold().lstrip('.') or 'без расширения',
+                                   relevance=score if query else None, excerpt=excerpt,
+                                   can_open=digest is not None and self.personal_mode.allows(path, 'read'))
+                    files.append(row)
+                if not files:
+                    raise FileAccessError('Файлы изменились во время поиска. Повтори запрос.')
                 if time.monotonic() > started + 20:
                     raise FileAccessError('Проверка результатов превысила 20 секунд. Сузь поиск.')
                 self._selected.update((selected.id, selected) for selected in selections)
+                if mode:
+                    self._smart_selections.update(dict.fromkeys(selected.id for selected in selections))
                 self.personal_mode.record('search', scope, 'observed')
                 label = {'modified': 'времени изменения (не скачивания)', 'created': 'времени создания',
-                         'size': 'размеру', 'name': 'названию'}[sort_by]
+                         'size': 'размеру', 'name': 'названию', 'relevance': 'релевантности'}[sort_by]
                 first = files[0]
-                text = '\n'.join(f'{row["filename"]} — {row["modified_at"]}; {row["size_bytes"]} байт; {row["path"]}' for row in files)
+                if mode:
+                    text = f'{"По содержимому" if mode == "content" else "По имени и метаданным"}: найдено {len(candidates)}, показано {len(files)}.'
+                    if unreadable:
+                        text += ' Файлы без разрешения на чтение пропущены.'
+                    if incomplete:
+                        text += ' Поиск неполный: часть области или текста пропущена.'
+                else:
+                    lines = '\n'.join(f'{row["filename"]} — {row["modified_at"]}; {row["size_bytes"]} байт; {row["path"]}' for row in files)
+                    text = f'Сортировка по {label}, {"возрастание" if order == "asc" else "убывание"}.\n{lines}'
                 return ActionResult(True, action, first['file_id'], 'observed', 'files_selected',
                     duration_ms=round((time.monotonic() - started) * 1000),
-                    status_text=f'Сортировка по {label}, {"возрастание" if order == "asc" else "убывание"}.\n{text}',
+                    status_text=text,
                     data={**first, 'files': files, 'sort_by': sort_by, 'order': order, 'scope': scope,
-                          'scan_complete': True, 'visited': visited, 'excluded': rejected, 'total_matches': len(candidates)})
+                          'scan_complete': not incomplete, 'visited': visited, 'excluded': rejected, 'total_matches': len(candidates),
+                          **({'search_mode': mode} if mode else {})})
         except (OSError, ValueError, RuntimeError) as exc:
             self.personal_mode.record('search', str(scope), 'denied')
             reason = str(exc) if isinstance(exc, FileAccessError) else 'Не удалось полностью и безопасно прочитать область поиска.'
             return refused(action, None, reason, status='permission_required' if 'разреш' in reason.casefold() or 'выключен' in reason else 'denied')
+
+    def _content_candidate(self, path, query):
+        from .attachments import AttachmentError, MAX_FILE_BYTES, extract_document
+        from .smart_search import content_match
+        try:
+            with _locked_path(path):
+                before = _metadata_stamp(_checked(path))
+                with _read_handle(path, before[:2]) as source:
+                    data = source.read(MAX_FILE_BYTES + 1)
+                    if not data:
+                        return None, None, False
+                    if len(data) > MAX_FILE_BYTES:
+                        return None, None, True
+                    stamp, digest = _stream_fingerprint(source, path.suffix.casefold())
+                if _metadata_stamp(_checked(path)) != before or hashlib.sha256(data).hexdigest() != digest:
+                    return None, None, True
+            name = {'.markdown': 'document.md', '.tsv': 'document.txt'}.get(path.suffix.casefold(), path.name)
+            document = extract_document(data, name)
+            partial = document.truncated or (path.suffix.casefold() == '.pdf' and not document.text.strip())
+            return content_match(query, document.text), (stamp, digest), partial
+        except (AttachmentError, OSError, ValueError):
+            return None, None, True
 
     def list_directory(self, target):
         from .generation import check_cancelled

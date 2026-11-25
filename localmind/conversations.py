@@ -36,6 +36,7 @@ class Conversation:
     history: list = field(default_factory=list)
     references: dict[str, Reference] = field(default_factory=dict)
     focus: str | None = None
+    file_results: tuple[str, ...] = ()
     topic: str = ''
     facts: list = field(default_factory=list)
     attachments: dict = field(default_factory=dict)
@@ -64,6 +65,16 @@ class Conversation:
         if outcomes:
             self.facts.extend(outcomes)
             self.facts[:] = self.facts[-4:]
+            if any(result.get('action') in ('files.smart_search', 'files.search', 'files.find_latest_pdf_in_downloads')
+                   for result in outcomes):
+                search = next(result for result in reversed(outcomes)
+                              if result.get('action') in ('files.smart_search', 'files.search', 'files.find_latest_pdf_in_downloads'))
+                data = search.get('data') or {}
+                files = data.get('files') or ([data] if data.get('file_id') else [])
+                self.file_results = tuple(item['file_id'] for item in files)
+                self.references.pop('file', None)
+                if self.focus == 'file':
+                    self.focus = None
             if reference:
                 self.references[reference.kind] = reference
                 self.focus = reference.kind

@@ -2291,3 +2291,26 @@ button:disabled{opacity:.65}
 #modelCatalog>button:last-of-type{display:none}
 @media(max-width:900px){.breadcrumb,.header-divider,.footer-coordinate{display:none}.topbar{padding-inline:18px}.welcome{padding-inline:18px}}
 @media(max-width:760px){.workspace{grid-template-columns:minmax(0,1fr)}.sidebar{width:min(280px,86vw)}.dialogue-column{max-width:100%}.top-right{gap:6px}.topbar{flex-wrap:wrap;height:auto;min-height:64px;gap:8px}.top-right .connection{display:none}.composer-hint,.private-note{display:none}.composer-area{padding-inline:12px}#historyOpen{font-size:12px}dialog{padding:20px;max-height:94dvh}.settings-tabs{gap:4px}.settings-tabs button{font-size:12px}}
+
+.file-search-results {
+  display: grid;
+  gap: .65rem;
+  padding-inline-start: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.file-search-results li {
+  padding: .55rem .75rem;
+  border: 1px solid rgba(128, 128, 128, .35);
+  border-radius: .55rem;
+}
+.file-search-results blockquote {
+  margin: .45rem 0;
+  padding-inline-start: .65rem;
+  border-inline-start: 2px solid currentColor;
+}
+.file-search-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-top: .45rem;
+}
