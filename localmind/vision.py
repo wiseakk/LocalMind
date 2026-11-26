@@ -18,9 +18,24 @@ class CaptureError(ValueError):
     pass
 
 
-def is_screen_request(text):
-    return bool(re.fullmatch(r'(?:пожалуйста[, ]+)?(?:посмотри|взгляни)\s+на\s+(?:мой\s+)?экран[.!?]*',
-                             text.strip(), re.I))
+def screen_intent(text, *, has_frame=False):
+    text = re.sub(r'^\s*(?:localmind|локал[- ]?майнд)[, :]+', '', text, flags=re.I)
+    text = re.sub(r'^\s*пожалуйста[, ]+', '', text, flags=re.I).strip()
+    if re.search(r'[«»"`]|\b(?:не (?:смотри|посмотри|читай|обновляй)|как (?:посмотреть|прочитать))\b', text, re.I):
+        return None
+    if re.match(r'^(?:обнови\s+снимок|посмотри\s+ещ[её]\s+раз|я\s+исправил[аи]?\s+ошибку[, ]+проверь\s+теперь)\b', text, re.I):
+        return 'refresh'
+    if has_frame and re.fullmatch(r'(?:а\s+)?что\s+изменилось[.!?]*', text, re.I):
+        return 'compare'
+    if re.match(r'^(?:'
+                r'(?:посмотри|взгляни)\s+на\s+(?:(?:мой|эту|этот|это)\s+)?(?:экран|ошибку|график)\b|'
+                r'что\s+у\s+меня\s+не\s+так\s+в\s+терминале\b|'
+                r'объясни\s+код\s+(?:в\s+этом\s+окне|на\s+экране)\b|'
+                r'что\s+(?:означает\s+сообщение|(?:ты\s+)?видишь)\s+на\s+экране\b|'
+                r'что\s+мне\s+здесь\s+нажать\b|прочитай\s+текст\s+с\s+экрана\b'
+                r')', text, re.I):
+        return 'inspect'
+    return None
 
 
 def available():
@@ -64,9 +79,11 @@ def capture():
         process = subprocess.run([str(python_runtime()), '-m', 'localmind.vision_portal'],
                                  capture_output=True, text=True, timeout=49, check=False)
         if process.returncode == 2:
-            raise CaptureError('Захват отменён или отклонён в системном диалоге.')
+            raise CaptureError('Захват отменён в системном диалоге.')
         if process.returncode == 3:
             raise CaptureError('Истекло время выбора области.')
+        if process.returncode == 4:
+            raise CaptureError('Портал отклонил разрешение на захват.')
         if process.returncode != 0:
             raise CaptureError('XDG Desktop Portal недоступен или не принял запрос.')
         data = consume_snapshot(process.stdout.strip(), Path(os.environ['XDG_RUNTIME_DIR']) / 'hypr', started)

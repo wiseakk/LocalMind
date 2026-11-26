@@ -42,6 +42,9 @@ def main():
         reply = bus.call(message('/org/freedesktop/portal/desktop', 'org.freedesktop.portal.Screenshot', 'Screenshot',
                                  ['', {'interactive': True, 'modal': True, 'handle_token': token}]),
                          QDBus.CallMode.Block, 4000)
+        if reply.errorName() in ('org.freedesktop.DBus.Error.AccessDenied', 'org.freedesktop.portal.Error.NotAllowed'):
+            app.exit(4)
+            return
         values = reply.arguments()
         if (reply.type() != QDBusMessage.MessageType.ReplyMessage or len(values) != 1
                 or not isinstance(values[0], QDBusObjectPath) or values[0].path() != path):

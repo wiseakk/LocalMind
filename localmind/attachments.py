@@ -62,13 +62,14 @@ class ImageAttachment:
     width: int
     height: int
     ephemeral: bool = False
+    expires_at: float | None = None
 
     def public(self, preview=False):
         # No image bytes in response metadata, logs or conversation history.
         return {'id': self.id, 'name': self.name, 'size': self.size, 'kind': 'image',
                 'mime': 'image/jpeg', 'width': self.width, 'height': self.height,
                 'characters': 0, 'truncated': False, 'state': 'ready',
-                **({'ephemeral': True} if self.ephemeral else {})}
+                **({'ephemeral': True, 'expires_at': self.expires_at} if self.ephemeral else {})}
 
 
 def display_name(filename):
@@ -362,6 +363,10 @@ def document_context(conversation, ids, query='', max_characters=MAX_CONTEXT):
     text_count = sum(not isinstance(doc, ImageAttachment) for doc in selected)
     for document in selected:
         if isinstance(document, ImageAttachment):
+            if document.expires_at is not None:
+                from time import time
+                if document.expires_at <= time():
+                    raise AttachmentError('Снимок устарел. Удали его или обнови.')
             documents.append({**document.public(), 'images': [document.encoded]})
             continue
         if remaining <= 0:

@@ -193,40 +193,68 @@
   function clearConversation(id){const key=id||'';const group=groups.get(key);if(!group)return;for(const entry of [...group])remove(entry);groups.delete(key);if(key===conversation){entries=[];groups.set(key,entries);changed();}}
   function reset(){selection++;closePreview();submissions.clear();for(const group of groups.values())for(const e of [...group])remove(e);groups.clear();conversation='';entries=[];groups.set('',entries);get('fileInput').value='';if(get('imageInput'))get('imageInput').value='';notice.hidden=true;notice.textContent='';zone.classList.remove('drop-active');dragDepth=0;changed();}
   function hasPending(){return entries.some(e=>e.state==='preparing'||e.state==='parsing');}
-  function contextIds({durable=false}={}){return entries.filter(e=>e.serverId&&e.state==='ready'&&(!durable||!e.ephemeral)).map(e=>e.serverId);}
-  function privateContext(){return entries.some(e=>e.ephemeral&&e.state==='ready');}
-  async function captureScreen(session){
+  function currentFrame(){
+    for(const entry of [...entries]){
+      if(entry.ephemeral&&entry.expiresAt&&Date.now()>=entry.expiresAt*1000)remove(entry);
+    }
+    return entries.find(e=>e.ephemeral&&!e.visionCandidate&&e.state==='ready');
+  }
+  function contextIds({durable=false}={}){
+    if(!durable)currentFrame();
+    return entries.filter(e=>e.serverId&&e.state==='ready'&&!e.visionCandidate&&(!durable||!e.ephemeral)).map(e=>e.serverId);
+  }
+  function privateContext(){return Boolean(currentFrame());}
+  function removeFrame(id){const entry=entries.find(e=>e.ephemeral&&e.serverId===id);if(entry)remove(entry);}
+  function useFrame(entry){
+    if(!live(entry)||entry.group!==entries)return false;
+    entry.visionCandidate=false;
+    entry.demo.hidden=false;
+    entry.status.textContent='Снимок в контексте · до 30 минут';
+    return true;
+  }
+  function previewScreen(entry){return preview(entry);}
+  function screenThumbnail(entry){
+    if(!entry?.thumbnail)return null;
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,240/entry.thumbnail.width,150/entry.thumbnail.height);
+    canvas.width=Math.max(1,Math.round(entry.thumbnail.width*scale));
+    canvas.height=Math.max(1,Math.round(entry.thumbnail.height*scale));
+    canvas.setAttribute('aria-label','Снимок, использованный для ответа');
+    canvas.style.maxWidth='100%';
+    canvas.getContext('2d').drawImage(entry.thumbnail,0,0,canvas.width,canvas.height);
+    return canvas;
+  }
+  async function captureScreen(session,pending){
     const token=selection;
     const data=await checked(await api('/api/vision/capture',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({conversation_id:session.conversation_id})}));
+      body:JSON.stringify({conversation_id:session.conversation_id,vision_request_id:pending.id,
+        question:pending.question,keep_attachment_id:pending.previousId||null})}));
     if(data.conversation_id!==session.conversation_id||data.server_instance!==session.server_instance||!data.ephemeral)
       throw Error('Сеанс снимка изменился.');
-    if(token!==selection||conversation!==session.conversation_id){
-      await forgetServer({serverId:data.id,session});return false;
+    if(token!==selection||conversation!==session.conversation_id||pending.phase!=='capturing'){
+      await forgetServer({serverId:data.id,session});return null;
     }
-    for(const entry of [...entries])if(entry.ephemeral)remove(entry);
     restore([data],session,[data.id]);
     const entry=entries.find(e=>e.serverId===data.id);
+    entry.visionCandidate=true;
+    entry.expiresAt=data.expires_at;
     entry.dimensions=[data.width,data.height];
-    entry.demo.hidden=false;
-    entry.status.textContent='Снимок остаётся в памяти до удаления или закрытия сеанса';
-    if(typeof createImageBitmap==='function'){
+    entry.demo.hidden=true;
+    entry.status.textContent='Снимок ожидает подтверждения анализа';
+    try{
+      const bytes=Uint8Array.from(atob(data.raster),ch=>ch.charCodeAt(0));
+      const scale=Math.min(1,960/data.width,720/data.height);
+      const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}),
+        {resizeWidth:Math.max(1,Math.round(data.width*scale)),resizeHeight:Math.max(1,Math.round(data.height*scale))});
       try{
-        const bytes=Uint8Array.from(atob(data.raster),ch=>ch.charCodeAt(0));
-        const scale=Math.min(1,960/data.width,720/data.height);
-        const bitmap=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}),
-          {resizeWidth:Math.max(1,Math.round(data.width*scale)),resizeHeight:Math.max(1,Math.round(data.height*scale))});
-        try{
-          if(!live(entry))return false;
+        if(live(entry)){
           const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
           canvas.getContext('2d').drawImage(bitmap,0,0);entry.thumbnail=canvas;
-        }finally{bitmap.close();}
-      }catch{entry.demo.hidden=true;}
-    }
-    if(!live(entry)||entry.group!==entries){remove(entry);return false;}
-    if(entry.thumbnail)await preview(entry);
-    say('Снимок участвует в следующих вопросах этого диалога. Удали его, чтобы вернуться к действиям.');
-    return true;
+        }
+      }finally{bitmap.close();}
+      if(!live(entry)||entry.group!==entries||pending.phase!=='capturing'){remove(entry);return null;}
+      return entry;
+    }catch(error){remove(entry);throw Error('Не удалось подготовить предпросмотр. Выбери область повторно.');}
   }
   function beginSubmission(request){
     if(submissions.has(request.request_id))return submissions.get(request.request_id).snapshot;
@@ -254,5 +282,5 @@
   function releaseSubmission(id){submissions.delete(id);}
   // Leaving the page disposes browser buffers, never deletes durable context.
   window.addEventListener('pagehide',()=>{selection++;for(const group of groups.values())for(const e of group){e.uploadController?.abort();e.file=null;e.preview='';if(e.ephemeral)void forgetServer(e,true);}submissions.clear();});
-  window.localmindAttachments={add,reset,restore,setConversation,adoptConversation,clearConversation,contextIds,privateContext,captureScreen,hasPending,beginSubmission,releaseSubmission,acknowledge,limits:LIMITS,configure:options=>{requestOverride=options?.request||null;sessionOverride=options?.getSession||null;},snapshot:()=>entries.map(e=>({id:e.id,serverId:e.serverId,state:e.state,hasFile:Boolean(e.file)}))};
+  window.localmindAttachments={add,reset,restore,setConversation,adoptConversation,clearConversation,contextIds,privateContext,captureScreen,currentFrame,removeFrame,useFrame,previewScreen,screenThumbnail,hasPending,beginSubmission,releaseSubmission,acknowledge,limits:LIMITS,configure:options=>{requestOverride=options?.request||null;sessionOverride=options?.getSession||null;},snapshot:()=>entries.map(e=>({id:e.id,serverId:e.serverId,state:e.state,hasFile:Boolean(e.file)}))};
 })();

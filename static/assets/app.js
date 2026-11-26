@@ -250,14 +250,17 @@ function lock(value) {
   document.querySelectorAll('[data-example]').forEach(b=>b.disabled=value);
   syncActionControls();
 }
-async function sendText(value) {
+let pendingVision=null, visionCaptureInFlight=false;
+async function sendText(value, vision=null) {
   if (busy || voiceBusy || recording || resetting) return;
   const text = value.trim(); if (!text && !window.localmindAttachments?.contextIds().length) return;
   if (!serverInstance) { showError('Сначала восстановите подключение к серверу.'); return; }
   if(window.localmindAttachments?.hasPending()){state('Дождитесь подготовки документов или удалите их.');return;}
-  const ids=window.localmindAttachments?.contextIds() || [];
+  if(!vision&&pendingVision&&pendingVision.phase!=='completed') cancelVision(pendingVision,'cancelled',false);
+  const ids=vision ? [vision.mode==='compare'&&vision.previousId,vision.entry.serverId].filter(Boolean)
+    : window.localmindAttachments?.contextIds() || [];
   const previous=currentConversation.retryTurn;
-  const retry=previous&&previous.request.text===text&&previous.request.server_instance===serverInstance&&JSON.stringify(previous.request.attachment_ids)===JSON.stringify(ids)?previous:null;
+  const retry=!vision&&previous&&previous.request.text===text&&previous.request.server_instance===serverInstance&&JSON.stringify(previous.request.attachment_ids)===JSON.stringify(ids)?previous:null;
   if(retry&&Date.now()-retry.created>120000){state('Срок безопасного повтора истёк. Проверь результат действия вручную; начни новый разговор.');return;}
   lock(true);
   $('message').value=text;
@@ -268,17 +271,18 @@ async function sendText(value) {
   stopSpeech(); $('welcome').hidden = true; $('draftReview').hidden = true;
   window.localmindScene?.observeConversation(text,history);
   if(!currentConversation.messages.length&&currentConversation.title==='Новый разговор')currentConversation.title=text.slice(0,60)||'Вложения';
-  const userMessage=retry?.userMessage || {role:'user',content:text};if(!retry)currentConversation.messages.push(userMessage);
+  const userMessage=retry?.userMessage || vision?.userMessage || {role:'user',content:text};if(!retry&&!vision?.userMessage)currentConversation.messages.push(userMessage);
   updateConversationTitle();
-  const userBubble=retry?.userBubble || bubble(text, 'me'); $('message').value = '';
-  const el=retry?.el || bubble('', 'assistant');
+  const userBubble=retry?.userBubble || vision?.userBubble || bubble(text, 'me'); $('message').value = '';
+  const el=retry?.el || vision?.bubble || bubble('', 'assistant');
+  if(vision)el.querySelector('.rendered-message').replaceChildren();
   if(retry){const index=currentConversation.messages.indexOf(retry.errorMessage);if(index>=0)currentConversation.messages.splice(index,1);el.querySelector('.rendered-message').textContent='';}
   pending(el); state('Готовлю ответ…');
   // A retry after transport loss keeps this ID, so the server never repeats the action.
   const request = retry?.request || {request_id: crypto.randomUUID(), server_instance:serverInstance, conversation_id:conversationId, text, history: history.slice(-8), actions_authorized:true,
     attachment_ids:ids,local_retrieval:Boolean($('useLocalSources')?.checked),
     response_length:$('responseLength').value, compose_actions:$('composeActions').checked,
-    model:null, reasoning:$('reasoning').value, temperature:Number($('temperature').value),
+    model:null, ...(vision?{vision_request_id:vision.id}:{}), reasoning:$('reasoning').value, temperature:Number($('temperature').value),
     context_tokens:Number($('contextTokens').value),response_tokens:Number($('responseTokens').value),keep_alive_seconds:Number($('keepAlive').value)};
   const attachmentSnapshot=window.localmindAttachments?.beginSubmission(request)||[];
   const turn={request_id:request.request_id,server_instance:request.server_instance,cancelled:false,controller:null};inFlight=turn;
@@ -333,6 +337,12 @@ async function sendText(value) {
         state('Восстанавливаем ответ без повторного действия…');
       } finally {clearTimeout(timeout);controller.abort();}
     }
+    if(finalValue.vision_intent?.name==='vision.capture_and_analyze'&&!vision){
+      el.querySelector('.pending')?.remove();
+      currentConversation.retryTurn=null;
+      openVision({question:text, mode:finalValue.vision_intent.mode, bubble:el, userBubble, userMessage});
+      return;
+    }
     el.querySelector('.pending')?.remove(); renderLocalMindMessage(el.querySelector('.rendered-message'), finalValue.display_text ?? finalValue.answer);
     if(finalValue.context_budget?.truncated){const notice=document.createElement('small');notice.className='meta';notice.textContent='Контекст сокращён: часть старой истории или источников не включена.';el.append(notice);}
     for(const source of finalValue.sources || []) {
@@ -354,6 +364,10 @@ async function sendText(value) {
     window.localmindScene?.observeSources(finalValue.sources || []);
     state('Готов к разговору');
     if(!actionSpoken) speech.feed(deltaText ? '' : finalValue.speech_text ?? finalValue.answer,true);
+    if(vision){
+      if(finalValue.engine==='ollama')finishVision(vision,el);
+      else cancelVision(vision,turn.cancelled?'cancelled':'analysis_failed',true);
+    }
     await refresh();
   } catch (error) {
     stopSpeech();
@@ -361,8 +375,9 @@ async function sendText(value) {
     el.querySelector('.rendered-message').textContent=turn.cancelled?'Ответ прерван.':'Ответ недоступен: '+error.message;
     state(turn.cancelled?'Ответ прерван; выполненное действие не отменяется.':'Ошибка получения ответа. Проверьте состояние действия перед новой отправкой.');
     const errorMessage={role:'assistant',content:el.querySelector('.rendered-message').textContent};currentConversation.messages.push(errorMessage);
-    currentConversation.retryTurn=turn.cancelled?null:{request,userMessage,userBubble,el,errorMessage,created:retry?.created || wallSentAt};
-    if(!$('message').value)$('message').value=text;
+    currentConversation.retryTurn=turn.cancelled||vision?null:{request,userMessage,userBubble,el,errorMessage,created:retry?.created || wallSentAt};
+    if(vision)cancelVision(vision,turn.cancelled?'cancelled':'analysis_failed',true);
+    else if(!$('message').value)$('message').value=text;
     await refresh();
   } finally {
     window.localmindAttachments?.releaseSubmission(request.request_id);el.classList.remove('streaming');inFlight=null;
@@ -925,26 +940,117 @@ window.localmindSession={
     return sessionCreation;
   }
 };
+function visionButtons(target, buttons){
+  const row=document.createElement('div');
+  row.className='file-search-actions';
+  for(const [label,fn] of buttons){
+    const button=document.createElement('button');
+    button.type='button';button.className='secondary';button.textContent=label;
+    button.addEventListener('click',fn);
+    row.append(button);
+  }
+  target.append(row);
+}
+function visionCurrent(p){return pendingVision===p&&p.owner===conversationId&&p.instance===serverInstance;}
+function openVision({question, mode, bubble:host, userBubble=null, userMessage=null}){
+  if(pendingVision&&pendingVision.phase!=='completed')cancelVision(pendingVision,'cancelled',false);
+  const previous=window.localmindAttachments.currentFrame();
+  const p={id:crypto.randomUUID(), owner:conversationId, instance:serverInstance, question, mode,
+    phase:'awaiting_capture', bubble:host, userBubble, userMessage, previousId:previous?.serverId||null};
+  pendingVision=p;
+  renderVision(p);
+}
+function renderVision(p){
+  p.bubble.dataset.visionState=p.phase;
+  const node=p.bubble.querySelector('.rendered-message');
+  const messages={awaiting_capture:'Выбери область экрана, которую нужно проанализировать.',
+    capturing:'Выбери область в системном диалоге…',cancelled:'Захват отменён. Вопрос сохранён.',
+    permission_denied:'Портал отклонил захват. Вопрос сохранён.',
+    capture_failed:'Снимок не получен. Вопрос сохранён.',
+    analysis_failed:'Анализ не завершён. Вопрос сохранён.'};
+  node.replaceChildren(document.createTextNode(p.error||messages[p.phase]||''));
+  if(!visionCurrent(p))return;
+  if(p.phase==='capturing')visionButtons(node,[['Отмена',()=>cancelVision(p,'cancelled',true)]]);
+  else if(p.phase!=='completed'){
+    const label=p.phase==='awaiting_capture'?'Выбрать область':'Повторить захват';
+    visionButtons(node,[[label,()=>void selectVision(p)],['Отмена',()=>cancelVision(p,'cancelled',true)]]);
+  }
+  scrollEnd();
+}
+function closeVisionPreview(){
+  $('visionPreviewActions').hidden=true;
+  if($('attachmentPreview').open)$('attachmentPreview').close();
+}
+function cancelVision(p,phase,retain){
+  if(p.entry)window.localmindAttachments.removeFrame(p.entry.serverId);
+  p.entry=null;p.phase=phase;
+  closeVisionPreview();
+  if(!retain&&pendingVision===p)pendingVision=null;
+  renderVision(p);
+}
+async function selectVision(p){
+  if(!visionCurrent(p)||visionCaptureInFlight||busy||resetting||recording||voiceBusy)return;
+  visionCaptureInFlight=true;p.phase='capturing';p.error='';
+  renderVision(p);
+  try{
+    const entry=await window.localmindAttachments.captureScreen({conversation_id:p.owner,server_instance:p.instance},p);
+    if(!visionCurrent(p)||p.phase!=='capturing'||!entry){
+      if(entry)window.localmindAttachments.removeFrame(entry.serverId);
+      return;
+    }
+    p.entry=entry;p.phase='preview';p.bubble.dataset.visionState=p.phase;
+    $('visionPreviewActions').hidden=false;
+    await window.localmindAttachments.previewScreen(entry);
+  }catch(error){
+    if(visionCurrent(p)&&p.phase==='capturing'){
+      p.error=error.message;
+      const phase=/отмен/i.test(error.message)?'cancelled':/отклон|разреш/i.test(error.message)?'permission_denied':'capture_failed';
+      cancelVision(p,phase,true);
+    }
+  }finally{visionCaptureInFlight=false;}
+}
+function finishVision(p,el){
+  p.phase='completed';el.dataset.visionState=p.phase;
+  if(p.previousId&&p.previousId!==p.entry.serverId)window.localmindAttachments.removeFrame(p.previousId);
+  const canvas=window.localmindAttachments.screenThumbnail(p.entry);
+  if(canvas)el.append(canvas);
+  visionButtons(el,[
+    ['Обновить снимок',()=>{if(p.owner===conversationId&&p.instance===serverInstance&&!busy)
+      openVision({question:p.question,mode:'refresh',bubble:bubble('', 'assistant')});}],
+    ['Удалить снимок из контекста',()=>{
+      if(p.owner!==conversationId||p.instance!==serverInstance)return;
+      window.localmindAttachments.removeFrame(p.entry.serverId);canvas?.remove();
+    }],
+  ]);
+}
 $('analyzeScreen')?.addEventListener('click',async()=>{
   if(busy||resetting||recording||voiceBusy)return;
-  const button=$('analyzeScreen');
-  if(button.disabled)return;
-  button.disabled=true;
   try{
-    const session=await window.localmindSession.ensure();
-    state('Выбери область в системном диалоге…');
-    if(await window.localmindAttachments.captureScreen(session)){
-      state('Снимок готов. Можно закрыть предпросмотр и задать вопрос.');
-      const preview=$('attachmentPreview');
-      if(!preview?.open) await sendText($('message').value||'Что видно на снимке экрана?');
-      else preview.addEventListener('close',()=>{
-        if(session.conversation_id===conversationId&&window.localmindAttachments.privateContext())
-          void sendText($('message').value||'Что видно на снимке экрана?');
-      },{once:true});
-    }
-  }catch(error){state('Снимок не получен.');showError(error.message);}
-  finally{button.disabled=false;}
+    await window.localmindSession.ensure();
+    openVision({question:$('message').value.trim()||'Что видно на снимке экрана?',mode:'inspect',bubble:bubble('', 'assistant')});
+    void selectVision(pendingVision);
+  }catch(error){showError(error.message);}
 });
+$('visionAnalyze')?.addEventListener('click',()=>{
+  const p=pendingVision;
+  if(!p||p.phase!=='preview'||!visionCurrent(p)||busy||voiceBusy||recording||resetting||
+    window.localmindAttachments.hasPending()||!window.localmindAttachments.useFrame(p.entry))return;
+  p.phase='analyzing';p.bubble.dataset.visionState=p.phase;closeVisionPreview();
+  void sendText(p.question,p);
+});
+$('visionRetake')?.addEventListener('click',()=>{
+  const p=pendingVision;
+  if(!p||p.phase!=='preview')return;
+  cancelVision(p,'awaiting_capture',true);void selectVision(p);
+});
+$('visionCancelPreview')?.addEventListener('click',()=>{
+  if(pendingVision?.phase==='preview')cancelVision(pendingVision,'cancelled',true);
+});
+for(const [id,event] of [['attachmentPreview','cancel'],['previewClose','click']]){
+  $(id)?.addEventListener(event,()=>{
+    if(pendingVision?.phase==='preview')cancelVision(pendingVision,'cancelled',true);
+  },true);
+}
 function renderDevices(info){
   $('deviceDrawerList').replaceChildren();$('deviceDrawerNote').textContent=info.demo?'DEMO · симуляция. Физические устройства не переключаются.':'REAL · Home Assistant. Состояние физического устройства не опрошено.';
   for(const device of info.devices || []){

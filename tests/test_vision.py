@@ -67,3 +67,67 @@ def test_vision_reports_oom_without_returning_raw_diagnostics():
     with pytest.raises(VisionUnavailable, match='меньшую область') as error:
         _check_ollama_response(response, True)
     assert 'internal-path' not in str(error.value)
+
+
+@pytest.mark.parametrize('prompt', [
+    'Посмотри на эту ошибку', 'Что у меня не так в терминале?',
+    'Посмотри на экран и объясни, что происходит', 'Объясни код в этом окне',
+    'Что означает сообщение на экране?', 'Посмотри на этот график',
+    'Что мне здесь нажать?', 'Прочитай текст с экрана',
+    'LocalMind, посмотри на эту ошибку и объясни, что делать',
+])
+def test_explicit_visual_intent_keeps_question(prompt):
+    from localmind.vision import screen_intent
+    assert screen_intent(prompt) == 'inspect'
+    response = prepare_reply(prompt, actions_authorized=True, llm_first=True)
+    assert response.text == prompt
+    assert response.initial['vision_intent']['name'] == 'vision.capture_and_analyze'
+
+
+def test_unscoped_pronouns_and_refresh():
+    from localmind.vision import screen_intent
+    assert not screen_intent('Что это?')
+    assert not screen_intent('Не посмотри на экран')
+    assert not screen_intent('Что изменилось?')
+    assert screen_intent('Что изменилось?', has_frame=True) == 'compare'
+    for prompt in ('Посмотри ещё раз', 'Я исправил ошибку, проверь теперь', 'Обнови снимок'):
+        assert screen_intent(prompt) == 'refresh'
+
+
+def test_capture_binds_exact_question_frame_and_single_execution(tmp_path, monkeypatch):
+    import uuid
+    from fastapi.testclient import TestClient
+    from localmind import agent, server
+    from localmind.requests import RequestStore
+
+    requests, memory = RequestStore(), ConversationStore(path=tmp_path / 'binding.sqlite')
+    monkeypatch.setattr(server, 'store', requests)
+    monkeypatch.setattr(server, 'conversations', memory)
+    calls = []
+    monkeypatch.setattr('localmind.vision.capture',
+                        lambda: ImageAttachment('a' * 32, 'screen.png', 5, 'abc', 20, 20))
+    def infer(messages, tools, **kwargs):
+        assert not tools and messages[-1]['images'] == ['abc']
+        calls.append(messages[-1]['content'])
+        return {'content': '{"answer":"Снимок проанализирован."}'}
+    monkeypatch.setattr(agent, 'ollama_chat', infer)
+    try:
+        client = TestClient(server.app, base_url='http://127.0.0.1', client=('127.0.0.1', 12345))
+        key = memory.create()
+        question = 'Посмотри на эту ошибку'
+        initial = client.post('/api/chat', json={'conversation_id': key, 'text': question})
+        assert initial.json()['vision_intent']['name'] == 'vision.capture_and_analyze' and not calls
+        pending_id = str(uuid.uuid4())
+        capture = client.post('/api/vision/capture', headers={'Origin': 'http://127.0.0.1'},
+                              json={'conversation_id': key, 'vision_request_id': pending_id, 'question': question})
+        assert capture.status_code == 200, capture.text
+        turn = {'conversation_id': key, 'vision_request_id': pending_id,
+                'attachment_ids': [capture.json()['id']], 'request_id': str(uuid.uuid4())}
+        assert client.post('/api/chat', json={**turn, 'request_id': str(uuid.uuid4()), 'text': 'Новый вопрос'}).status_code == 409
+        assert client.post('/api/chat', json={**turn, 'text': question}).json()['engine'] == 'ollama'
+        assert client.post('/api/chat', json={**turn, 'text': question}).status_code == 200
+        assert client.post('/api/chat', json={**turn, 'request_id': str(uuid.uuid4()), 'text': question}).status_code == 409
+        assert calls == [question]
+        assert not memory.read(key)['messages']
+    finally:
+        requests.close()

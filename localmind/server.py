@@ -123,6 +123,8 @@ class ChatRequest(BaseModel):
     local_retrieval: bool = False
     attachment_ids: list[Annotated[str, Field(min_length=32, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')]] = Field(default_factory=list, max_length=8)
 
+    vision_request_id: str | None = Field(default=None, pattern=r'^[a-f0-9-]{36}$')
+
     @model_validator(mode='after')
     def require_content(self):
         if not self.text.strip() and not self.attachment_ids:
@@ -131,6 +133,12 @@ class ChatRequest(BaseModel):
 
 class ConversationRequest(BaseModel):
     conversation_id: str = Field(min_length=32, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
+
+class ScreenCaptureRequest(ConversationRequest):
+    vision_request_id: str = Field(pattern=r'^[a-f0-9-]{36}$')
+    question: str = Field(min_length=1, max_length=2000)
+    keep_attachment_id: str | None = Field(default=None, max_length=64)
+
 
 class AttachmentRemoveRequest(ConversationRequest):
     attachment_id: str = Field(min_length=32, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')
@@ -347,16 +355,31 @@ def _entry(data: ChatRequest):
                                     'attachment_ids': list(data.attachment_ids)}
             context = document_context(conversation, data.attachment_ids, query=data.text,
                 max_characters=max(256, (generation.context_tokens - generation.response_tokens - 1200) * 2))
-            # Persist the input before generation or trusted actions. A process
-            # exit before final leaves a recoverable draft, never a fake answer.
-            private = any(source.get('ephemeral') for source in context)
-            if not private:
+            from .vision import screen_intent
+            screen_sources = [source for source in context if source.get('ephemeral')]
+            pending_mode = None
+            if data.vision_request_id:
+                bound = conversation.screen_request
+                if (bound is None or bound[:2] != (data.vision_request_id, data.text)
+                        or bound[2] not in data.attachment_ids or bound[3]):
+                    raise AttachmentError('Запрос снимка устарел или уже был отправлен на анализ.')
+                conversation.screen_request = (*bound[:3], True)
+            elif not any(source.get('kind') == 'image' and not source.get('ephemeral') for source in context):
+                pending_mode = screen_intent(data.text, has_frame=bool(screen_sources))
+
+            private = bool(screen_sources)
+            if not private and not pending_mode:
                 conversation.draft = data.text
                 conversations._save_state(conversation)
             prepared = prepare_reply(data.text, [], data.actions_authorized, data.response_length,
                                      data.compose_actions, generation, conversation=conversation, local_retrieval=data.local_retrieval,
-                                       document_facts=context, llm_first=True)
-            if private:
+                                     document_facts=[] if pending_mode else context, llm_first=not pending_mode)
+            if pending_mode:
+                prepared.dialogue = False
+                prepared.initial.update(answer='Выбери область экрана, которую нужно проанализировать.',
+                    engine='screen-consent-required',
+                    vision_intent={'name': 'vision.capture_and_analyze', 'mode': pending_mode})
+            elif private:
                 prepared.history.extend(conversation.screen_history)
                 prepared.initial['private_screen_turn'] = True
             prepared.initial.update(request_id=data.request_id, server_instance=SERVER_INSTANCE)
@@ -364,7 +387,8 @@ def _entry(data: ChatRequest):
             prepared.initial.update(output_channels(prepared.initial['answer'], prepared.initial['action_results'], prepared.initial.get('speech_text')))
             def finish(final):
                 try:
-                    conversation.remember(data.text, final or prepared.initial, prepared.reference, private=private)
+                    if not pending_mode and (not private or (final or {}).get('engine') == 'ollama'):
+                        conversation.remember(data.text, final or prepared.initial, prepared.reference, private=private)
                 finally:
                     conversations.release(conversation)
             prepared.finish_turn = finish
@@ -438,7 +462,7 @@ def upload_attachment(file: Annotated[UploadFile, File()], conversation_id: Anno
 
 
 @app.post('/api/vision/capture')
-def vision_capture(data: ConversationRequest, request: Request,
+def vision_capture(data: ScreenCaptureRequest, request: Request,
                    x_localmind_key: Annotated[str | None, Header()] = None):
     authorize(x_localmind_key)
     if not request.headers.get('origin') or request.headers.get('sec-fetch-site') not in (None, 'same-origin'):
@@ -450,13 +474,13 @@ def vision_capture(data: ConversationRequest, request: Request,
         # Never hold a conversation lock while the user picks a screen region.
         existing = conversations.acquire(data.conversation_id)
         conversations.release(existing)
-        image = replace(capture(), ephemeral=True)
+        image = replace(capture(), ephemeral=True, expires_at=time.time() + 1800)
         conversation = conversations.acquire(data.conversation_id)
         for key, old in list(conversation.attachments.items()):
-            if getattr(old, 'ephemeral', False):
+            if getattr(old, 'ephemeral', False) and key != data.keep_attachment_id:
                 conversation.attachments.pop(key)
-        conversation.screen_history.clear()
         add_document(conversation, image)
+        conversation.screen_request = (data.vision_request_id, data.question, image.id, False)
         return {**image.public(), 'raster': image.encoded, 'conversation_id': conversation.id,
                 'server_instance': SERVER_INSTANCE}
     except (CaptureError, AttachmentError, ConversationError) as exc:
@@ -476,7 +500,10 @@ def remove_attachment(data: AttachmentRemoveRequest, x_localmind_key: Annotated[
         conversation = conversations.acquire(data.conversation_id)
         removed = conversation.attachments.pop(data.attachment_id, None)
         if getattr(removed, 'ephemeral', False):
-            conversation.screen_history.clear()
+            if conversation.screen_request and conversation.screen_request[2] == removed.id:
+                conversation.screen_request = None
+            if not any(getattr(doc, 'ephemeral', False) for doc in conversation.attachments.values()):
+                conversation.screen_history.clear()
         return {'ok': True}
     except ConversationError as exc:
         raise HTTPException(409, str(exc)) from exc
