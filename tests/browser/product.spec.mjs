@@ -7,7 +7,7 @@ async function product(page,baseURL,{completed=false,ready=false,asrSources=fals
     {kind:'asr',profile:'balanced',model:'small',state:'model_missing'},
     {kind:'asr',profile:'gpu-quality',model:'medium',state:ready?'ready':'model_missing'},
     {kind:'tts',model:'Silero xenia',state:ready?'ready':'model_missing'}],
-    ollama:{state:'ready',active_installed:true,active:'gemma4:12b',installed:['gemma4:12b']}};
+    ollama:{state:'ready',active_installed:true,active_verified:ready,active:'gemma4:12b',installed:['gemma4:12b']}};
   const jobs=[],mutations=[],chats=new Map();let serial=0,stream=null;
   if(asrSources){
     for(const row of state.voice.filter(row=>row.kind==='asr')){
@@ -96,12 +96,11 @@ test('first setup finds installed Medium Silero and Gemma; completion and tour s
   const {state,mutations}=await product(page,baseURL,{ready:true});
   await page.goto('/');await expect(page.locator('#setupDialog')).toBeVisible();expect(mutations).toEqual([]);
   await expect(page.locator('#setupTitle')).toHaveText('Добро пожаловать');
-  await page.locator('#setupNext').click();await expect(page.locator('#setupProfile')).toHaveValue('gpu-quality');
-  await expect(page.locator('#setupDialog .model-card')).toContainText('medium — Готово');
-  await page.locator('#setupNext').click();await expect(page.locator('#setupDialog .model-card')).toContainText('Silero xenia — Готово');
-  await expect(page.locator('#setupDialog .model-card button')).toHaveCount(0);
+  await page.locator('#setupNext').click();await expect(page.locator('#setupTitle')).toHaveText('Проверка компьютера');
+  await expect(page.locator('.setup-content')).toContainText('Речь: Готово');
   await page.locator('#setupNext').click();await expect(page.locator('.setup-content')).toContainText('gemma4:12b');
-  await page.locator('#setupNext').click();await page.locator('#setupNext').click();await page.locator('#setupNext').click();
+  await page.locator('#setupNext').click();await expect(page.locator('#setupDialog .model-card button')).toHaveCount(0);
+  await expect(page.locator('#setupNext')).toHaveText('Начать общение');await page.locator('#setupNext').click();
   await expect(page.locator('#setupDialog')).not.toBeVisible();await expect(page.locator('#tourPopover')).toBeVisible();
   expect(state.onboarding.completed).toBe(true);expect(mutations.some(m=>m.path==='/api/setup/voice')).toBe(false);
   await page.locator('#tourPopover').getByRole('button',{name:'Пропустить'}).click();await expect(page.locator('#tourPopover')).not.toBeVisible();
@@ -116,11 +115,11 @@ test('direct HTTPS is offered after Hugging Face fails and retries the same job 
   const {jobs,mutations}=await product(page,baseURL,{asrSources:true,mirrorType:'direct_https'});
   const wizard=page.locator('#setupDialog');
   await page.goto('/');
-  await page.locator('#setupNext').click();
-  await expect(wizard.getByText(/прямое HTTPS-зеркало/)).toBeVisible();
+  for(let i=0;i<3;i++)await page.locator('#setupNext').click();
+  await expect(wizard.getByText(/Размер загрузки/)).toBeVisible();
   const offer=wizard.getByRole('button',{name:/Скачать с HTTPS-зеркала/});
   await expect(offer).toHaveCount(0);
-  await wizard.getByRole('button',{name:'Скачать Whisper',exact:true}).click();
+  await wizard.getByRole('button',{name:'Подготовить распознавание',exact:true}).click();
   await expect(offer).toBeVisible();
   expect(jobs).toHaveLength(1);
   await offer.click();
@@ -139,10 +138,10 @@ test('Whisper wizard shows explicit mirror consent, progress, cancellation and l
   const wizard=page.locator('#setupDialog');
   await page.goto('/');
   await expect(page.locator('#setupTitle')).toHaveText('Добро пожаловать');
-  await page.locator('#setupNext').click();
-  await expect(wizard.getByText(/Hugging Face · .*МиБ/)).toBeVisible();
+  for(let i=0;i<3;i++)await page.locator('#setupNext').click();
+  await expect(wizard.getByText(/Размер загрузки/)).toBeVisible();
   await expect(wizard.getByRole('button',{name:/Скачать с Яндекс Диска/})).toHaveCount(0);
-  await wizard.getByRole('button',{name:'Скачать Whisper',exact:true}).click();
+  await wizard.getByRole('button',{name:'Подготовить распознавание',exact:true}).click();
   await expect(wizard.getByText(/Hugging Face недоступен/)).toBeVisible();
   expect(jobs).toHaveLength(1);
   await wizard.getByRole('button',{name:/Скачать с Яндекс Диска/}).click();
@@ -154,16 +153,19 @@ test('Whisper wizard shows explicit mirror consent, progress, cancellation and l
   await mirror.getByRole('button',{name:'Отменить',exact:true}).click();
   await expect(mirror).toContainText('Отменено');
   await expect(mirror.getByRole('button',{name:'Повторить',exact:true})).toBeVisible();
-  await wizard.locator('input[type=file][accept]').setInputFiles({
+  await page.getByRole('button',{name:'Настроить позже',exact:true}).click();
+  await page.locator('#settingsOpen').click();
+  await page.locator('#tab-advanced').click();
+  await page.locator('#expertMode').check();
+  await page.locator('#tab-voice').click();
+  const voice=page.locator('#settings-voice');
+  await voice.locator('input[type=file][accept]').setInputFiles({
     name:'small.zip',mimeType:'application/zip',buffer:Buffer.from('fixture bytes'),
   });
-  await expect(wizard.locator('[data-download-id]').filter({hasText:'Локальный импорт'})).toContainText('Проверяем модель');
+  await expect(voice.locator('[data-download-id]').filter({hasText:'Локальный импорт'})).toContainText('Проверяем модель');
   expect(mutations.find(entry=>entry.path==='/api/setup/asr-import')).toMatchObject({
     mode:'zip',profile:'cpu-fast',bytes:13,
   });
-  await wizard.getByRole('button',{name:'Настроить позже',exact:true}).click();
-  await page.locator('#settingsOpen').click();
-  await page.locator('#tab-voice').click();
   await expect(page.locator('#settings-voice').getByRole('button',{name:'Импортировать из папки'})).toBeVisible();
   await expect(page.locator('#settings-voice [data-download-id]').filter({hasText:'Локальный импорт'})).toContainText('Проверяем модель');
 });
@@ -186,27 +188,20 @@ test('existing model store leaves first run at welcome and preserves interrupted
   await next.click();
   await expect(current).toHaveText('2');
   await expect(page.locator('.setup-content')).toContainText('Модель ещё не загружена');
-  await page.locator('#setupProfile').selectOption('gpu-quality');
-  await page.getByLabel('Подготовить распознавание позже').check();
   await next.click();
-  await expect(title).toHaveText('Голос');
-  await expect(page.locator('.setup-content')).toContainText('Модель ещё не загружена');
-  await page.getByLabel('Подготовить голос позже').check();
-  await next.click();
-  await expect(current).toHaveText('4');
-  await expect(page.locator('.setup-content')).toContainText('Ollama входит в установщик');
+  await expect(current).toHaveText('3');
   await expect(page.locator('.setup-content')).toContainText('gemma4:12b');
   await expect(page.getByRole('button',{name:'Использовать эти модели'})).toBeVisible();
+  await next.click();
+  await page.getByLabel('Настроить голос позже').check();
   await page.getByRole('button',{name:'Настроить позже',exact:true}).click();
   await expect(page.locator('#setupDialog')).not.toBeVisible();
   expect(state.onboarding.completed).toBe(false);
   await page.reload();
   await expect(current).toHaveText('4');
+  await expect(page.getByLabel('Настроить голос позже')).toBeChecked();
   await back.click();
-  await expect(page.getByLabel('Подготовить голос позже')).toBeChecked();
   await back.click();
-  await expect(page.locator('#setupProfile')).toHaveValue('gpu-quality');
-  await expect(page.getByLabel('Подготовить распознавание позже')).toBeChecked();
   await back.click();
   await expect(current).toHaveText('1');
   await next.click();
@@ -216,18 +211,17 @@ test('existing model store leaves first run at welcome and preserves interrupted
   await page.locator('#tab-advanced').click();
   await page.locator('#repeatSetup').click();
   await expect(current).toHaveText('2');
-  await expect(page.getByLabel('Подготовить распознавание позже')).toBeChecked();
   expect(mutations.filter(m=>m.path!=='/api/setup/onboarding'&&m.path.startsWith('/api/setup/'))).toEqual([]);
 });
 
 test('Whisper and Silero have independent progress cancellation retry and explicit restart resume',async({page,baseURL})=>{
   const {jobs,mutations}=await product(page,baseURL);
   await page.goto('/');await expect(page.locator('#setupDialog')).toBeVisible();
-  for(let i=0;i<4;i++)await page.locator('#setupNext').click();
-  await page.getByRole('button',{name:'Подготовить выбранные ресурсы',exact:true}).click();
+  for(let i=0;i<3;i++)await page.locator('#setupNext').click();
+  await page.getByRole('button',{name:'Подготовить распознавание',exact:true}).click();
+  await page.getByRole('button',{name:'Подготовить озвучку',exact:true}).click();
   await expect.poll(()=>jobs.length).toBe(2);expect(new Set(jobs.map(j=>j.kind)).size).toBe(2);
-  await page.locator('#setupNext').click();
-  await page.getByRole('button',{name:'Завершить настройку',exact:true}).click();
+  await page.getByRole('button',{name:'Открыть приложение',exact:true}).click();
   await page.locator('#tourPopover').getByRole('button',{name:'Пропустить'}).click();
   await page.locator('#downloadsOpen').click();const list=page.locator('#downloadsList');
   await expect(list.locator('progress')).toHaveCount(2);
@@ -251,4 +245,83 @@ test('cancelled stream retains submitted draft and sends one cancellation withou
   await expect(page.locator('#message')).toHaveValue('Сохранить незавершённый ввод');
   expect(mutations.filter(m=>m.path==='/api/chat/stream')).toHaveLength(1);
   expect(mutations.filter(m=>m.path==='/api/chat/cancel')).toHaveLength(1);
+});
+
+test('basic AI settings keep a long name within the dialog and persist response style',async({page,baseURL})=>{
+  const {state}=await product(page,baseURL,{completed:true});
+  const name='test-'+'long-model-id'.repeat(12);
+  await page.route('**/api/models',route=>route.fulfill({json:{
+    active:name,models:[{name,size:1024,selectable:true,capabilities:['completion'],placement:'CPU'}],
+  }}));
+  await page.setViewportSize({width:420,height:760});
+  await page.goto('/');
+  await page.locator('#sidebarToggle').click();
+  await page.locator('#settingsOpen').click();
+  await expect(page.locator('#simpleModelName')).toHaveText(name);
+  await expect(page.locator('#simpleModelVision')).toContainText('Принимает текст');
+  await expect(page.locator('#simpleModelResources')).toContainText('процессор');
+  await expect(page.locator('#modelCatalog')).not.toBeVisible();
+  await page.locator('#responseLength').selectOption('brief');
+  await expect.poll(()=>state.preferences.response_length).toBe('brief');
+  await page.reload();
+  await page.locator('#sidebarToggle').click();
+  await page.locator('#settingsOpen').click();
+  await expect(page.locator('#responseLength')).toHaveValue('brief');
+  if(process.env.LOCALMIND_UX_SHOTS)await page.screenshot({animations:'disabled',path:process.env.LOCALMIND_UX_SHOTS+'/after-long-model-narrow.png'});
+  expect(await page.locator('#settingsDialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+});
+
+test('no mic keeps the voice tab usable and Doctor offers actionable setup',async({page,baseURL})=>{
+  await product(page,baseURL,{completed:true});
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'mediaDevices',{value:{enumerateDevices:async()=>[],getUserMedia:async()=>{
+      throw new DOMException('fixture','NotFoundError');
+    }}});
+  });
+  await page.route('**/api/doctor',route=>route.fulfill({json:{checks:[{
+    label:'Локальный AI',status:'error',message:'LocalMind не может связаться с движком.',
+    help:'Восстанови подключение и повтори проверку.',
+  }]}}));
+  await page.goto('/');
+  await page.locator('#settingsOpen').click();
+  await page.locator('#tab-voice').click();
+  await page.locator('#refreshMicrophones').click();
+  await expect(page.locator('#microphoneTestStatus')).toContainText('Вход не обнаружен');
+  await page.locator('#testMicrophone').click();
+  await expect(page.locator('#microphoneTestStatus')).toContainText('Не удалось открыть');
+  await expect(page.locator('#microphoneLevel')).not.toBeVisible();
+  if(process.env.LOCALMIND_UX_SHOTS)await page.screenshot({animations:'disabled',path:process.env.LOCALMIND_UX_SHOTS+'/after-no-microphone.png'});
+  await page.locator('#tab-advanced').click();
+  await page.locator('#doctorOpen').click();
+  await page.locator('#doctorRun').click();
+  await expect(page.locator('#doctorResults')).toContainText('Ошибка');
+  await page.locator('#doctorResults summary').click();
+  await page.getByRole('button',{name:'Открыть настройки AI'}).click();
+  await expect(page.locator('#settings-model')).toBeVisible();
+});
+
+test('stopping a voice preview cancels its own generation',async({page,baseURL})=>{
+  await product(page,baseURL,{completed:true});
+  let generation,cancelled;
+  let finish;
+  const hold=new Promise(resolve=>{finish=resolve;});
+  await page.route('**/api/tts',async route=>{
+    generation=route.request().postDataJSON().generation_id;
+    await hold;
+    await route.abort().catch(()=>{});
+  });
+  await page.route('**/api/tts/cancel',route=>{
+    cancelled=route.request().postDataJSON().generation_id;
+    finish();
+    return route.fulfill({json:{ok:true}});
+  });
+  await page.goto('/');
+  await page.locator('#settingsOpen').click();
+  await page.locator('#tab-voice').click();
+  await page.locator('#previewVoice').click();
+  await expect.poll(()=>generation).toMatch(/^[0-9a-f]{32}$/);
+  await expect(page.locator('#previewVoice')).toHaveText('Остановить');
+  await page.locator('#previewVoice').click();
+  await expect.poll(()=>cancelled).toBe(generation);
+  await expect(page.locator('#voicePreviewStatus')).toContainText('остановлено');
 });

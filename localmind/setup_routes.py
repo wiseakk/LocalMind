@@ -12,7 +12,7 @@ from starlette.requests import ClientDisconnect
 from pydantic import BaseModel, Field
 import httpx
 from . import resource_setup
-from .model_manager import manager, ollama_json
+from .model_manager import local_model, manager, ollama_json
 from .paths import APP_ROOT
 from .asr_sources import archive_limit
 
@@ -30,16 +30,14 @@ def setup_status():
         raise HTTPException(409, str(exc) if isinstance(exc, ValueError) else 'Настройки недоступны. Проверьте каталог данных.')
     try:
         tags = ollama_json('GET', 'tags').get('models', [])
-        installed = [m['name'] for m in tags if isinstance(m, dict) and isinstance(m.get('name'), str)]
+        installed_rows = [m for m in tags if isinstance(m, dict) and local_model(m)]
+        installed = [m['name'] for m in installed_rows]
         ollama = {'state': 'ready', 'active': manager.active if manager.active in installed else None,
                   'saved_model': manager.active,
-                  'installed_choices': [{'name': m['name'], 'size': m.get('size')}
-                                        for m in tags if isinstance(m, dict) and isinstance(m.get('name'), str)
-                                        and isinstance(m.get('size'), (int,float)) and m['size'] > 0
-                                        and not m.get('remote_host') and not m.get('remote_model')],
+                  'installed_choices': [{'name': m['name'], 'size': m['size']} for m in installed_rows],
                   'active_verified': manager.verified(tags),
                   'active_installed': any(m.get('name') == manager.active for m in tags if isinstance(m, dict)),
-                  'installed': [m['name'] for m in tags if isinstance(m, dict) and isinstance(m.get('name'), str)]}
+                  'installed': installed}
     except (httpx.HTTPError, ValueError, TypeError):
         from .ollama_runtime import runtime
         engine = runtime.status()
@@ -51,11 +49,16 @@ def setup_status():
         offline_model = None
     from .model_catalog import disk_status
     from .ollama_runtime import runtime
+    from .agent import _local_ollama_url
     from .hardware import hardware_status
+    try:
+        endpoint = _local_ollama_url()
+    except ValueError:
+        endpoint = None
     return {**product, 'voice': resource_setup.status(), 'ollama': ollama, 'engine': runtime.status(),
             'engine_external': runtime.external_only, 'engine_system': sys.platform == 'linux' and not runtime.external_only,
             'model_storage': runtime.model_stores(),
-            'hardware': hardware_status(), 'model_disk': disk_status(), 'offline_model': offline_model,
+            'hardware': {**hardware_status(), 'platform': sys.platform}, 'ollama_endpoint': endpoint, 'model_disk': disk_status(), 'offline_model': offline_model,
             'offline_disk': disk_status() if offline_model else None,
             'offline_bundle': (APP_ROOT / 'offline-assets').is_dir()}
 

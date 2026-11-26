@@ -56,7 +56,8 @@ def test_corruption_and_failed_replace_do_not_reset_completion(state_dir, monkey
 def test_completed_setup_independent_of_missing_models_and_auth(state_dir, monkeypatch):
     product_state.update('onboarding', {'completed': True, 'skip_asr': True, 'skip_tts': True})
     monkeypatch.setattr(setup_routes.resource_setup, 'status', lambda: [{'kind': 'asr', 'state': 'model_missing'}])
-    monkeypatch.setattr(setup_routes, 'ollama_json', lambda *a: {'models': [{'name': 'gemma4:12b'}]})
+    monkeypatch.setattr(setup_routes, 'ollama_json', lambda *a: {'models': [{'name': 'gemma4:12b', 'size': 8000000000},
+                              {'name': 'remote', 'size': 1, 'remote_host': 'fixture.invalid'}]})
     monkeypatch.setattr(server, 'settings', replace(server.settings, key='test-private'))
     client = TestClient(server.app, base_url='http://127.0.0.1', client=('127.0.0.1', 123))
     assert client.get('/api/setup').status_code == 401
@@ -64,7 +65,9 @@ def test_completed_setup_independent_of_missing_models_and_auth(state_dir, monke
     data = client.get('/api/setup', headers=h).json()
     assert data['onboarding']['completed'] is True
     assert data['voice'][0]['state'] == 'model_missing'
-    assert 'gemma4:12b' in data['ollama']['installed']
+    assert data['ollama']['installed'] == ['gemma4:12b']
+    assert data['ollama']['installed_choices'] == [{'name': 'gemma4:12b', 'size': 8000000000}]
+    assert client.post('/api/doctor', json={}).status_code == 401
     assert client.post('/api/setup/preferences', json={'permissions': True}, headers=h).status_code == 422
     assert client.post('/api/setup/preferences', json={'theme': 'light'}, headers=h).status_code == 200
     assert client.get('/api/setup/preferences', headers=h).json()['preferences']['theme'] == 'light'

@@ -19,15 +19,16 @@ for(const file of ['interface.js','home.js','access.js','product.js','downloads.
   try{
     await new Promise(r=>setTimeout(r,5));
     assert.equal(d.querySelector('#setupDialog').open,true);
-    d.querySelector('#setupNext').click();
-    assert.equal(d.querySelectorAll('#setupDialog .model-card').length,1,'one selected ASR resource per wizard step');
-    assert.ok(d.querySelector('#setupDialog .model-card').textContent.includes('small'));
-    assert.deepEqual([...d.querySelectorAll('.rail-nav>button')].map(b=>b.id),['chatNav','modelsOpen','devicesOpen','downloadsOpen']);
+    for(let i=0;i<3;i++)d.querySelector('#setupNext').click();
+    assert.equal(d.querySelectorAll('#setupDialog .model-card').length,2,'separate recognition and voice resources');
+    assert.equal([...d.querySelectorAll('#setupDialog .model-card button')].filter(b=>b.textContent==='Подготовить распознавание').length,1);
+    assert.deepEqual([...d.querySelectorAll('.rail-nav>button')].map(b=>b.id),['chatNav','modelsOpen','devicesOpen','downloadsOpen','workspacesOpen']);
     assert.ok(!d.querySelector('.rail-nav #historyOpen'));
     assert.equal(d.querySelector('#skyPanel').hidden,true);
     assert.equal(d.querySelector('#imageAttach').hidden,true);
     assert.equal(d.querySelector('#pauseAudio').hidden,true);
-    assert.ok(d.querySelector('#settings-capabilities #manageCapabilities'));
+    assert.ok(d.querySelector('#settings-advanced #manageCapabilities'));
+    assert.equal(d.querySelectorAll('#simpleAccessCards section').length,5);
     d.querySelector('#setupDialog').close();
     d.querySelector('#modelsOpen').click();
     assert.equal(d.querySelector('#settingsDialog').open,true);
@@ -38,7 +39,7 @@ for(const file of ['interface.js','home.js','access.js','product.js','downloads.
     assert.equal(d.querySelector('#downloadsDialog').open,true);
     d.querySelector('#downloadsDialog').close();
     const tabs=[...d.querySelectorAll('[data-settings]')];
-    assert.deepEqual(tabs.map(b=>b.textContent),['Голос и микрофон','Нейросеть','Оформление','Доступ и конфиденциальность','Дополнительно']);
+    assert.deepEqual(tabs.map(b=>b.textContent),['Голос','AI','Оформление','Возможности и доступ','Дополнительно']);
     tabs[0].dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',cancelable:true}));
     assert.equal(d.querySelector('#settings-advanced').hidden,false);
     w.dispatchEvent(new w.CustomEvent('localmind-playback',{detail:{active:true}}));

@@ -41,7 +41,7 @@ def test_memory_errors_have_actionable_message_without_raw_payload():
 
     for vision, expected in [(False, ModelMemoryUnavailable), (True, VisionUnavailable)]:
         payload = b'CUDA out of memory: /private/model'
-        response = httpx.Response(500, content=payload)
+        response = httpx.Response(500, content=payload, request=httpx.Request("POST", "http://127.0.0.1/api/chat"))
         with pytest.raises(expected, match='памяти') as error:
             _check_ollama_response(response, vision)
         assert '/private/model' not in str(error.value)

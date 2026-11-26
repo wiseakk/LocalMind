@@ -59,7 +59,7 @@ test('transcript remains an editable draft until explicit submit; repeated enter
 test('real DEMO endpoint displays authoritative status with composer disabled',async({page})=>{
   await page.goto('/');
   // Real endpoint uses a disabled composer so deterministic server integration is exercised.
-  await page.locator('#modelsOpen').click();await page.locator('#composeActions').uncheck();await page.keyboard.press('Escape');
+  await page.locator('#modelsOpen').click();await page.locator('#tab-advanced').click();await page.locator('#expertMode').check();await page.locator('#composeActions').uncheck();await page.keyboard.press('Escape');
   await page.locator('#message').fill('Включи лампу');await page.locator('#message').press('Enter');
   await expect(page.locator('.action-chip')).toContainText('ДЕМО');
   await expect(page.locator('#send')).toBeEnabled();

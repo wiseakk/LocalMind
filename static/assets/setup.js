@@ -54,8 +54,8 @@
   async function pauseSetup(){
     if(saving)return;
     saving=true;render();error.hidden=true;
-    try{await saveProgress();dialog.close();}
-    catch(e){showError(e);}
+    try{await saveProgress();dialog.close();return true;}
+    catch(e){showError(e);return false;}
     finally{saving=false;render();}
   }
   function checkbox(text,checked,change){const label=document.createElement('label');label.className='check';const input=document.createElement('input');input.type='checkbox';input.checked=checked;input.onchange=()=>change(input.checked);label.append(input,text);content.append(label);}
@@ -186,7 +186,7 @@
       paragraph(h.gpus?.length?'Обнаружена видеокарта. Её использование проверяется при работе модели.':'Видеокарта для AI не подтверждена. Возможность работы проверим пробным запросом.');
       const details=document.createElement('details');details.className='expert-only';
       const summary=document.createElement('summary');summary.textContent='Сведения о компьютере';details.append(summary);
-      paragraph('CPU: '+(h.cpu||'неизвестно')+' · RAM: '+bytes(h.ram_total)+' · GPU: '+(h.gpus?.map(g=>g.name+' '+bytes(g.vram_total)).join(', ')||'не подтверждён'),details);
+      paragraph('ОС: '+(h.platform||'неизвестно')+' · CPU: '+(h.cpu||'неизвестно')+' · RAM: '+bytes(h.ram_total)+' · GPU: '+(h.gpus?.map(g=>g.name+' '+bytes(g.vram_total)).join(', ')||'не подтверждён'),details);
       content.append(details);
     }
     if(step===2){
@@ -264,7 +264,7 @@
         resourceCard('tts');
         const jobs=document.createElement('div');jobs.id='setupJobs';jobs.setAttribute('aria-live','polite');content.append(jobs);
         content.append(button('Выбрать микрофон и послушать голос',async()=>{
-          await pauseSetup();
+          if(!await pauseSetup())return;
           $('resumeSetupVoice').hidden=false;$('settingsOpen').click();$('tab-voice').click();
         }));
         poll();
@@ -275,9 +275,9 @@
     const card=document.createElement('article');card.className='model-card';
     paragraph((data.offline_model.display_name||'Резервная модель')+' · '+data.offline_model.license,card);
     const label=document.createElement('label');label.className='check';const accept=document.createElement('input');accept.type='checkbox';label.append(accept,' Я принимаю лицензию и разрешаю импорт модели');card.append(label);
-    const diskLabel=document.createElement('label');diskLabel.className='check expert-only';const disk=document.createElement('input');disk.type='checkbox';diskLabel.append(disk,' Разрешаю импорт без проверки свободного места');
-    if(data.offline_disk?.free==null){paragraph('Свободное место Ollama неизвестно. Проверьте хранилище в дополнительных настройках.',card);card.append(diskLabel);}
-    const b=button('Установить модель из комплекта',async()=>{b.disabled=true;try{await api('/offline-model',{accept_license:accept.checked,acknowledge_unknown_disk:disk.checked&&document.documentElement.dataset.expert==='true'});paragraph('Импорт начат. Активная нейросеть не изменится.',card);}catch(e){showError(e);}finally{b.disabled=false;}});card.append(b);content.append(card);
+    const diskLabel=document.createElement('label');diskLabel.className='check';const disk=document.createElement('input');disk.type='checkbox';diskLabel.append(disk,' Разрешаю импорт без проверки свободного места');
+    if(data.offline_disk?.free==null){paragraph('Свободное место в хранилище модели не удалось проверить.',card);card.append(diskLabel);}
+    const b=button('Установить модель из комплекта',async()=>{b.disabled=true;try{await api('/offline-model',{accept_license:accept.checked,acknowledge_unknown_disk:disk.checked});paragraph('Импорт начат. Активная нейросеть не изменится.',card);}catch(e){showError(e);}finally{b.disabled=false;}});card.append(b);content.append(card);
   }
   async function poll(){
     clearTimeout(timer);if(!downloadTarget()||document.hidden)return;
@@ -322,6 +322,9 @@
     error.hidden=true;
     try{
       data=await api('');const prefs=data.preferences||{};
+      $('expertEngine').textContent=data.ollama_endpoint
+        ?'Адрес Ollama: '+data.ollama_endpoint+'. Для другого локального порта задай OLLAMA_URL при запуске.'
+        :'Адрес Ollama не подтверждён.';
       if(first)window.dispatchEvent(new CustomEvent('localmind-preferences',{detail:prefs}));
       if(!initialized){
         const onboarding=data.onboarding||{};
@@ -358,7 +361,10 @@
     voiceSettings.replaceChildren();
     if(data?.voice?.length)resourceCard('asr',voiceSettings,$('voiceProfile').value||'cpu-fast');
   }
-  $('voiceProfile').addEventListener('change',()=>{renderVoiceSettings();poll();});
+  $('voiceProfile').addEventListener('change',()=>{
+    if($('settingsDialog').open&&$('voiceProfile').value){profile=$('voiceProfile').value;saveProgress();}
+    renderVoiceSettings();poll();
+  });
   let voiceSettingsVisible=false;
   const settingsObserver=new MutationObserver(()=>{
     const visible=$('settingsDialog').open&&!$('settings-voice').hidden;

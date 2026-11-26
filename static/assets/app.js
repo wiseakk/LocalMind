@@ -542,6 +542,12 @@ async function refreshMicrophones(){
   }
   selector.replaceChildren(...options);
   selector.value=selected;
+  const status=$('microphoneTestStatus');
+  if(status && $('testMicrophone')?.textContent==='Проверить микрофон'){
+    status.textContent=devices.some(device=>device.kind==='audioinput')
+      ?'Вход найден. Нажми «Проверить микрофон», чтобы увидеть уровень.'
+      :'Вход не обнаружен. Подключи микрофон или продолжи текстом.';
+  }
 }
 $('refreshMicrophones')?.addEventListener('click',()=>refreshMicrophones().catch(()=>showError('Не удалось получить список микрофонов.')));
 $('mic').addEventListener('click',async()=>{

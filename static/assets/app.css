@@ -2326,3 +2326,10 @@ button:disabled{opacity:.65}
 #doctorDialog .doctor-result h3{margin:0;font-size:1rem}
 #doctorDialog summary{cursor:pointer}
 #doctorProgress:empty{display:none}
+
+@media(max-width:560px){
+  #settingsDialog .settings-layout{display:block}
+  #settingsDialog .settings-tabs{position:static;display:flex;flex-direction:row;gap:4px;padding:0 0 10px;border:0;border-bottom:1px solid var(--line)}
+  #settingsDialog .settings-tabs button{padding:6px 8px;max-width:100%;text-align:left}
+  #settingsDialog .settings-panel{min-width:0;padding:12px 0 0}
+}

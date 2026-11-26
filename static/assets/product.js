@@ -5,7 +5,7 @@
   document.documentElement.dataset.expert='false';
   window.localmindScene?.setVisible(false);
   const advanced=$('settings-advanced');
-  for(const id of ['modelTelemetry','diagnostics','diagnosticResult','technical','key']){
+  for(const id of ['modelTelemetry','diagnostics','diagnosticResult','technical','key','modelCatalog','modelBenchmark']){
     const item=$(id);if(!item)continue;
     if(id==='key'){
       const label=document.querySelector('label[for="key"]');if(label){label.classList.add('expert-only');advanced.append(label);}
@@ -26,7 +26,7 @@
   $('modelsOpen').addEventListener('click',show);
   $('model').addEventListener('click',show);
   $('tab-model')?.click();
-  let inventory=null,hardware=null,info={},audio=null,objectURL=null,voiceRequest=null,micStream=null,micContext=null,micTimer=null,micFrame=0,micEpoch=0;
+  let inventory=null,hardware=null,info={},audio=null,objectURL=null,voiceRequest=null,voiceGeneration=null,micStream=null,micContext=null,micTimer=null,micFrame=0,micEpoch=0;
   const card=$('simpleModelCard');
   if(card){
     for(const node of [$('voiceProfile')?.closest('label'),$('sttProfileDescription'),$('sttProfileMeasurement')]){
@@ -37,16 +37,20 @@
   const compact=row=>row.details?.family
     ? row.details.family.replace(/^gemma(\d)/i,'Gemma $1')+(row.details.parameter_size?' · '+row.details.parameter_size:'')
     : row.name;
+  function parameters(row){
+    const match=/^([0-9.]+)\s*([KMBT])?$/i.exec(row.details?.parameter_size||'');
+    return match?Number(match[1])*({K:1e3,M:1e6,B:1e9,T:1e12}[match[2]?.toUpperCase()]||1):0;
+  }
   function recommendation(){
     const rows=(inventory?.models||[]).filter(row=>row.selectable!==false&&row.size>0);
     const present=activeModel();
     const choice=$('modelPreference').value;
-    if(choice==='auto')return present||rows.find(row=>row.loaded)||[...rows].sort((a,b)=>a.size-b.size)[0];
+    if(choice==='auto')return rows.find(row=>row===present)||rows.find(row=>row.loaded)||[...rows].sort((a,b)=>a.size-b.size)[0];
     const budget=hardware?.ram_available;
     if(choice==='fast')return [...rows].sort((a,b)=>a.size-b.size)[0];
     if(choice==='smart'){
       const eligible=rows.filter(row=>row===present||budget>row.size*1.35);
-      return [...eligible].sort((a,b)=>parseFloat(b.details?.parameter_size||0)-parseFloat(a.details?.parameter_size||0))[0];
+      return [...eligible].sort((a,b)=>parameters(b)-parameters(a))[0];
     }
   }
   function modelCard(){
@@ -137,7 +141,11 @@
   }
   function stopPreview(){
     voiceRequest?.abort();voiceRequest=null;audio?.pause();audio=null;
+    const generation=voiceGeneration;voiceGeneration=null;
+    if(generation)fetch('/api/tts/cancel',{method:'POST',headers:{...window.localmindSession.headers(),'Content-Type':'application/json'},
+      body:JSON.stringify({generation_id:generation}),keepalive:true}).catch(()=>{});
     if(objectURL)URL.revokeObjectURL(objectURL);objectURL=null;
+    $('previewVoice').textContent='Прослушать';
   }
   $('testMicrophone')?.addEventListener('click',async()=>{
     const message=$('microphoneTestStatus'),button=$('testMicrophone');
@@ -167,16 +175,20 @@
   $('previewVoice')?.addEventListener('click',async()=>{
     if(audio||voiceRequest){stopPreview();$('voicePreviewStatus').textContent='Прослушивание остановлено.';return;}
     const output=$('voicePreviewStatus'),controller=new AbortController();voiceRequest=controller;
+    voiceGeneration=crypto.randomUUID().replaceAll('-','');
+    $('previewVoice').textContent='Остановить';
     output.textContent='Готовим пробную фразу…';
     try{
       const r=await fetch('/api/tts',{method:'POST',headers:{...window.localmindSession.headers(),'Content-Type':'application/json'},
-        body:JSON.stringify({text:'Здравствуйте. Вот как звучит мой голос.',voice:$('ttsVoice').value}),signal:controller.signal});
+        body:JSON.stringify({text:'Здравствуйте. Вот как звучит мой голос.',voice:$('ttsVoice').value,generation_id:voiceGeneration}),signal:controller.signal});
       if(!r.ok)throw Error((await r.json()).detail);
       const blob=await r.blob();if(controller.signal.aborted)return;
+      voiceGeneration=null;
       objectURL=URL.createObjectURL(blob);audio=new Audio(objectURL);
       audio.volume=Number($('voiceVolume').value)/100;audio.playbackRate=Number($('voiceRate').value);
       audio.onended=()=>{stopPreview();output.textContent='Пробная фраза завершилась.';};
-      await audio.play();output.textContent='Воспроизводится пробная фраза.';
+      await audio.play();
+      if(!controller.signal.aborted)output.textContent='Воспроизводится пробная фраза.';
     }catch(e){if(!controller.signal.aborted){stopPreview();output.textContent=e.message||'Озвучка недоступна. Подготовь голос в настройках.';}}
   });
   $('settingsDialog').addEventListener('close',()=>{stopMic();stopPreview();});

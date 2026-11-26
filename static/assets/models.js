@@ -179,7 +179,7 @@
   });
   // Observe the shared settings panel and containing dialog, not its opener.
   let pollTimer=null, pendingJobs=null, pollGeneration=0;
-  const jobsVisible=()=>Boolean(root.closest('dialog')?.open)&&!document.hidden&&!root.closest('[hidden]')&&!$('downloadsDialog')?.open;
+  const jobsVisible=()=>Boolean(root.closest('dialog')?.open)&&!document.hidden&&!root.closest('[hidden]')&&(!root.classList.contains('expert-only')||document.documentElement.dataset.expert==='true')&&!$('downloadsDialog')?.open;
   function stopPolling(){pollGeneration++;clearTimeout(pollTimer);pollTimer=null;}
   async function poll(){
     if(pendingJobs)return pendingJobs;
@@ -211,9 +211,10 @@
     if(visible)resumePolling();else stopPolling();
   }
   new MutationObserver(updatePolling).observe(document.body,{subtree:true,attributes:true,attributeFilter:['open','hidden']});
+  new MutationObserver(updatePolling).observe(document.documentElement,{attributes:true,attributeFilter:['data-expert']});
   document.addEventListener('visibilitychange',updatePolling);
 
-  const benchmarkRoot = document.createElement('section'); benchmarkRoot.className = 'side-section expert-only';
+  const benchmarkRoot = document.createElement('section'); benchmarkRoot.id='modelBenchmark'; benchmarkRoot.className = 'side-section expert-only';
   const benchTitle = document.createElement('h3'); benchTitle.textContent = 'Локальный тест моделей';
   const benchNotice = document.createElement('p'); benchNotice.className = 'mini';
   benchNotice.textContent = '12 фиксированных русских заданий. Строгие проверки формата/ответа, не общая точность. Две модели получают одинаковые prompts, seed, контекст 4096 и бюджет 256; reasoning выключен в запросе. Инструменты и сгенерированный код не исполняются. Во время теста inference занят. Синтетические ответы сохраняются локально отдельно от чата; активная модель не меняется.';

@@ -29,12 +29,20 @@ async function check(kind){
     w.eval(fs.readFileSync('static/assets/product.js','utf8'));
   }
   const dialog=d.getElementById(kind==='models'?'settingsDialog':'downloadsDialog'),opener=d.getElementById(kind+'Open');
+  const open=()=>{
+    opener.click();
+    if(kind==='models'){
+      d.getElementById('tab-advanced').click();
+      const expert=d.getElementById('expertMode');
+      if(!expert.checked)expert.click();
+    }
+  };
   const refresh=()=>kind==='downloads'?w.localmindDownloads.refresh():[...d.querySelectorAll('#modelCatalog button')].find(b=>b.textContent==='Обновить загрузки').click();
   const visibility=value=>{hidden=value;d.dispatchEvent(new w.Event('visibilitychange'));};
   const fire=async()=>{const callbacks=[...timers.values()];timers.clear();callbacks.forEach(fn=>fn());await settle();assert.ok(timers.size<=1,'one timer');};
   try{
     await settle();assert.equal(calls,0,'no startup polling');
-    opener.click();await settle();assert.equal(calls,1,'refresh once on opening');assert.equal(timers.size,0,'idle stops');
+    open();await settle();assert.equal(calls,1,'refresh once on opening');assert.equal(timers.size,0,'idle stops');
     for(const status of ['queued','starting','downloading','verifying','cancelling']){
       jobs=[{id:'job',model:'model',status}];refresh();await settle();assert.equal(timers.size,1,status+' is active');
       const before=calls;await fire();assert.equal(calls,before+1);
@@ -55,17 +63,17 @@ async function check(kind){
       assert.equal(calls,before+1,'uncovered model dialog resumes once');assert.equal(timers.size,1);
     }
     dialog.close();await settle();before=calls;await fire();assert.equal(calls,before,'closed does not poll');
-    opener.click();await settle();assert.equal(calls,before+1,'reopening refreshes');
+    open();await settle();assert.equal(calls,before+1,'reopening refreshes');
     // Cancel/retry is explicit and must refresh and schedule if still active.
     const action=kind==='downloads'?d.querySelector('#downloadsList button'):d.querySelector('#modelDownloads button');
     before=calls;action.click();await settle();assert.equal(calls,before+1,'explicit action refreshes');
-    dialog.close();await settle();defer=true;opener.click();await settle();assert.equal(activeRequests,1);
+    dialog.close();await settle();defer=true;open();await settle();assert.equal(activeRequests,1);
     refresh();refresh();await settle();assert.equal(activeRequests,1,'refresh coalesces while pending');
     dialog.close();await settle();resolvePending();defer=false;await settle();
     assert.equal(timers.size,0,'completion after closure cannot restart timer');
     // Reopen while the previous request is still pending: one fresh request after
     // completion, no overlapping HTTP and no stale timer resurrected by the old generation.
-    defer=true;opener.click();await settle();dialog.close();await settle();opener.click();await settle();
+    defer=true;open();await settle();dialog.close();await settle();open();await settle();
     assert.equal(activeRequests,1);before=calls;defer=false;resolvePending();await settle();
     assert.equal(calls,before+1);assert.equal(timers.size,1);assert.equal(maxRequests,1,'no overlapping requests');
     dialog.close();await settle();assert.equal(timers.size,0);

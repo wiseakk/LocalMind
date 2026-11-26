@@ -506,10 +506,12 @@ def _raise_model_memory(error, has_images):
 
 
 def _check_ollama_response(response, has_images):
-    if response.status_code >= 400:
+    try:
+        response.raise_for_status()
+    except httpx.HTTPStatusError:
         detail = b''.join(_bounded_bytes(response, maximum=8192)).decode('utf-8', errors='replace')
         _raise_model_memory(detail, has_images)
-    response.raise_for_status()
+        raise
 
 
 def ollama_chat(messages: list, tools: list, *, response_format: dict | None = None):

@@ -106,6 +106,18 @@
   });
   syncGraphAccess();
   for(const id of ['settingsOpen','appsOpen','filesOpen','devicesOpen','helpOpen'])byId(id)?.addEventListener('click',closeSidebar);
+  // Keep repeated Tab inside product dialogs, including at the browser chrome boundary.
+  for(const id of ['settingsDialog','doctorDialog']){
+    byId(id)?.addEventListener('keydown',event=>{
+      if(event.key!=='Tab'||event.defaultPrevented)return;
+      const controls=[...event.currentTarget.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex]')]
+        .filter(node=>node.tabIndex>=0&&!node.matches(':disabled')&&node.getClientRects().length>0);
+      const first=controls[0],last=controls.at(-1);
+      if(!first||document.activeElement!==(event.shiftKey?first:last))return;
+      event.preventDefault();
+      (event.shiftKey?last:first).focus();
+    });
+  }
   // Native <dialog> handles focus containment, Escape and focus return. Explicitly
   // restore its opener too, including when the opener lives in the mobile rail.
   for(const [id,opener] of [['settingsDialog','settingsOpen'],['appsDialog','appsOpen'],['filesDialog','filesOpen'],['devicesDialog','devicesOpen'],['helpDialog','helpOpen']]){
