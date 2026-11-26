@@ -34,7 +34,7 @@ def read():
 def update(section, values):
     # Route validation is deliberately repeated at the persistence boundary.
     allowed = {
-        'onboarding': {'completed', 'step', 'profile', 'skip_asr', 'skip_tts'},
+        'onboarding': {'completed', 'flow', 'step', 'profile', 'skip_asr', 'skip_tts'},
         'tour': {'completed', 'skipped'},
         'preferences': {'theme', 'reduce_motion', 'low_performance', 'voice_profile', 'tts_voice', 'speak', 'response_length', 'expert_mode', 'voice_volume', 'voice_rate'},
     }
@@ -49,6 +49,9 @@ def update(section, values):
         if key in choices:
             if value not in choices[key]:
                 raise ValueError('Недопустимое значение настройки.')
+        elif key == 'flow':
+            if type(value) is not int or value != 2:
+                raise ValueError('Неизвестная версия мастера.')
         elif key == 'voice_volume':
             if type(value) is not int or not 0 <= value <= 100:
                 raise ValueError('Громкость должна быть от 0 до 100.')

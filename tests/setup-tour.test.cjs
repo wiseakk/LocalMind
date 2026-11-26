@@ -30,11 +30,13 @@ function initial(){return {onboarding:{completed:false},tour:{completed:false,sk
     await pause();assert.equal(c.d.querySelector('#setupDialog').open,true);assert.equal(c.calls.filter(c=>c.body).length,0);
     assert.equal(c.d.querySelector('#setupTitle').textContent,'Добро пожаловать');
     c.d.querySelector('#setupNext').click();
-    assert.equal(c.d.querySelector('#setupProfile').value,'gpu-quality');
-    assert.match(c.d.querySelector('.setup-content').textContent,/medium.*нужна проверка/);
-    c.d.querySelector('#setupNext').click();assert.equal(c.d.querySelectorAll('#setupDialog .model-card button').length,0,'ready Silero offers no redundant download');
+    assert.equal(c.d.querySelector('#setupTitle').textContent,'Проверка компьютера');
+    assert.match(c.d.querySelector('.setup-content').textContent,/нужна проверка/);
     c.d.querySelector('#setupNext').click();assert.match(c.d.querySelector('.setup-content').textContent,/gemma4:12b/);
-    c.d.querySelector('#setupNext').click();c.d.querySelector('#setupNext').click();c.d.querySelector('#setupNext').click();await pause();
+    c.d.querySelector('#setupNext').click();
+    assert.equal(c.d.querySelector('#setupNext').textContent,'Открыть приложение','an installed model still needs a probe');
+    assert.equal(c.d.querySelectorAll('#setupDialog .model-card')[1].querySelectorAll('button').length,0,'ready Silero offers no redundant download');
+    c.d.querySelector('#setupNext').click();await pause();
     assert.equal(state.onboarding.completed,true);assert.equal(c.d.querySelector('#setupDialog').open,false);
     assert.equal(c.d.querySelector('#tourPopover').hidden,false);
     c.d.querySelector('#tourPopover .text-button').click();await pause();assert.equal(state.tour.skipped,true);
@@ -59,17 +61,12 @@ function initial(){return {onboarding:{completed:false},tour:{completed:false,sk
   c=setup(interrupted);
   try{
     await pause();
-    c.d.querySelector('#setupNext').click();
-    const select=c.d.querySelector('#setupProfile');
-    select.value='cpu-fast';select.dispatchEvent(new c.w.Event('change'));
-    c.d.querySelector('#setupDialog input[type=checkbox]').click();
-    c.d.querySelector('#setupNext').click();
+    for(let i=0;i<3;i++)c.d.querySelector('#setupNext').click();
     c.d.querySelector('#setupDialog input[type=checkbox]').click();
     c.d.querySelector('#setupBack').click();
     await c.w.localmindSetup.refresh();
-    assert.equal(c.d.querySelector('#setupProfile').value,'cpu-fast');
-    assert.equal(c.d.querySelector('#setupDialog input[type=checkbox]').checked,true);
     c.d.querySelector('#setupNext').click();
+    assert.equal(c.d.querySelector('#setupDialog input[type=checkbox]').checked,true);
     await c.d.querySelector('#setupDialog .text-button').onclick();
     assert.equal(c.d.querySelector('#setupDialog').open,false);
     assert.equal(interrupted.onboarding.completed,false);
@@ -78,12 +75,11 @@ function initial(){return {onboarding:{completed:false},tour:{completed:false,sk
   try{
     await pause();
     assert.equal(c.d.querySelector('#setupDialog').open,true);
-    assert.equal(c.d.querySelector('#setupTitle').textContent,'Голос');
+    assert.equal(c.d.querySelector('#setupTitle').textContent,'Голос и готовность');
     assert.equal(c.d.querySelector('#setupDialog input[type=checkbox]').checked,true);
-    c.d.querySelector('#setupBack').click();
-    assert.equal(c.d.querySelector('#setupProfile').value,'cpu-fast');
-    assert.equal(c.d.querySelector('#setupDialog input[type=checkbox]').checked,true);
-    c.d.querySelector('#setupBack').click();
+    assert.equal(interrupted.onboarding.flow,2);
+    assert.equal(interrupted.onboarding.profile,'gpu-quality');
+    for(let i=0;i<3;i++)c.d.querySelector('#setupBack').click();
     assert.equal(c.d.querySelector('#setupTitle').textContent,'Добро пожаловать');
   }finally{c.w.close();}
   console.log('PASS onboarding completion, found Medium, ready Silero/Gemma, persisted tour, repeat and failed write');

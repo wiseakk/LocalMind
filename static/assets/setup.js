@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
-  const steps=['Добро пожаловать','Микрофон и распознавание','Голос','Нейросеть','Подготовка','Завершение'];
+  const steps=['Добро пожаловать','Проверка компьютера','Подготовка ассистента','Голос и готовность'];
   const labels={ready:'Готово',dependency_missing:'Компоненты отсутствуют — восстановите установку',
     model_missing:'Модель ещё не загружена',path_invalid:'Проверьте каталог ресурсов',resource_corrupt:'Файлы требуют восстановления',
     library_incompatible:'Восстановите компоненты приложения',gpu_error:'Проверьте запуск на CPU',unverified:'Файлы найдены — нужна проверка'};
@@ -37,7 +37,7 @@
     return labels[resource(kind)?.state]||(data?'Состояние ресурса не подтверждено':'Проверяем ресурсы');
   }
   function resources(){return [{kind:'asr',profile,skip:skipASR},{kind:'tts',skip:skipTTS}];}
-  function progressValues(){return {step,profile,skip_asr:skipASR,skip_tts:skipTTS};}
+  function progressValues(){return {flow:2,step,profile,skip_asr:skipASR,skip_tts:skipTTS};}
   function saveProgress(){
     if(!initialized||data.onboarding?.completed)return pendingProgress;
     const snapshot=progressValues();
@@ -62,17 +62,16 @@
   function resourceCard(kind,root=content,selected=profile){
     const row=kind==='asr'?data?.voice?.find(v=>v.kind==='asr'&&v.profile===selected):resource(kind);
     const card=document.createElement('article');card.className='model-card';
-    paragraph((kind==='asr'?'Распознавание речи · '+(row?.model||(selected==='gpu-quality'?'medium':'small')):'Озвучка · Silero xenia')+
+    paragraph((kind==='asr'?'Распознавание речи':'Голос ассистента')+
       ' — '+(row?.runtime_installable?'Требуется подготовка':labels[row?.state]||'Состояние ресурса не подтверждено'),card);
     if(row?.runtime_installable){
       paragraph('При подготовке LocalMind скачает проверенные библиотеки голоса в профиль. Для установки нужен интернет и 3 ГиБ свободного места.',card);
     }else if(row?.missing_dependencies?.length){
-      paragraph('Не установлены библиотеки: '+row.missing_dependencies.join(', ')+'.',card);
+      paragraph('Восстановите компоненты голоса через установщик приложения.',card);
+      const detail=paragraph('Не установлены библиотеки: '+row.missing_dependencies.join(', ')+'.',card);detail.className='expert-only';
     }
     if(kind==='asr'&&row?.state!=='ready'){
-      const mirror=row?.mirror_type==='verified_files'?'проверенное зеркало Huffing Face':row?.mirror_type==='direct_https'?'прямое HTTPS-зеркало':'зеркало Яндекс Диска';
-      if(row?.download_bytes)paragraph('Hugging Face · '+(row.download_bytes/1048576).toFixed(1)+' МиБ. '+
-        (row.mirror_configured?'При ошибке сети можно выбрать '+mirror+'.':'Зеркало не настроено.'),card);
+      if(row?.download_bytes)paragraph('Размер загрузки: '+(row.download_bytes/1048576).toFixed(1)+' МиБ.',card);
       if(row?.mirror_type==='verified_files'&&row.mirror_fingerprint){
         const alternate=button('Скачать с проверенного зеркала',async()=>{
           alternate.disabled=true;
@@ -82,12 +81,14 @@
           }catch(e){paragraph(e.message,card);}
           finally{alternate.disabled=false;}
         });
-        card.append(alternate);
+        alternate.classList.add('expert-only');card.append(alternate);
       }
-      if(row&&row.state!=='dependency_missing')addAsrImport(card,row,selected,root===content);
+      if(row&&row.state!=='dependency_missing'){
+        const advanced=document.createElement('div');advanced.className='expert-only';addAsrImport(advanced,row,selected,root===content);card.append(advanced);
+      }
     }
     if(row?.state!=='ready'){
-      const b=button(row?.runtime_installable?'Подготовить библиотеки и голос':row?.state==='unverified'?'Проверить модель':kind==='asr'?'Скачать Whisper':'Подготовить озвучку',async()=>{
+      const b=button(row?.runtime_installable?'Подготовить библиотеки и голос':row?.state==='unverified'?'Проверить модель':kind==='asr'?'Подготовить распознавание':'Подготовить озвучку',async()=>{
         b.disabled=true;error.hidden=true;
         try{
           await api('/voice',{kind,...(kind==='asr'?{profile:selected}:{})});
@@ -169,34 +170,32 @@
   function render(){
     clearTimeout(timer);timer=null;heading.textContent=steps[step];content.replaceChildren();progress.replaceChildren();
     steps.forEach((name,index)=>{const item=document.createElement('li');item.textContent=String(index+1);item.title=name;item.setAttribute('aria-label',name);if(index===step)item.setAttribute('aria-current','step');item.classList.toggle('complete',index<step);progress.append(item);});
-    back.disabled=step===0||saving;next.disabled=saving||!data;next.textContent=step===5?'Завершить настройку':'Далее';later.disabled=saving;later.hidden=step===5;
+    back.disabled=step===0||saving;next.disabled=saving||!data;
+    next.textContent=step===0?'Начать настройку':step===3?(data?.ollama?.active_verified?'Начать общение':'Открыть приложение'):'Далее';
+    later.disabled=saving;later.hidden=false;
     if(step===0){
-      paragraph('LocalMind — ваше личное пространство для мыслей и голоса. Проверим уже установленные модели и подготовим недостающее с вашего согласия. Загрузка требует интернета, распознавание и ответы работают локально.');
-      const h=data?.hardware;
-      if(h)paragraph('CPU: '+(h.cpu||'неизвестно')+' · RAM: '+bytes(h.ram_total)+' · доступно: '+bytes(h.ram_available)+' · GPU: '+(h.gpus?.map(g=>g.name+' '+bytes(g.vram_total)).join(', ')||'не обнаружен, доступен CPU')+' · свободно для моделей: '+bytes(data.model_disk?.free));
+      paragraph('LocalMind — ваш локальный AI-ассистент. Он помогает работать с приложениями, файлами и экраном.');
+      paragraph('Можно писать или говорить. Сначала проверим, что уже есть на компьютере, и предложим подготовить недостающее.');
     }
     if(step===1){
-      paragraph('Микрофон включается только по кнопке записи. Windows спросит разрешение при первом использовании; проверьте текст перед отправкой. Аудиозаписи не сохраняются.');
-      const label=document.createElement('label');label.textContent='Распознавание русской речи';const select=document.createElement('select');select.id='setupProfile';
-      for(const [id,name] of [['cpu-fast','Small · CPU'],['gpu-quality','Medium · GPU или CPU']]){const o=document.createElement('option');o.value=id;o.textContent=name;select.append(o);}
-      select.value=profile==='balanced'?'cpu-fast':profile;select.onchange=()=>{profile=select.value;saveProgress();render();};label.append(select);content.append(label);
-      resourceCard('asr');checkbox(' Подготовить распознавание позже',skipASR,v=>{skipASR=v;saveProgress();});
-      const jobs=document.createElement('div');jobs.id='setupAsrJobs';jobs.setAttribute('aria-live','polite');content.append(jobs);
-      poll();
-      if(profile==='gpu-quality')paragraph('При выборе Medium загрузка Small не требуется. Недоступность CUDA не отменяет возможность запуска на CPU.');
+      const h=data?.hardware||{},ai=data?.ollama||{};
+      paragraph(ai.active_verified?'Ассистент уже прошёл пробный запуск.':ai.state==='ready'?'Компьютер видит локальный AI. Проверим ответ на следующем шаге.':'Для ответов нужно подключить локальный AI. Настройку можно продолжить.');
+      paragraph(ai.installed?.length?'Доступных моделей: '+ai.installed.length+'.':'Готовые модели пока не найдены.');
+      paragraph('Речь: '+resourceStatus('asr')+' · голос: '+resourceStatus('tts')+'.');
+      if(h.ram_available!=null)paragraph('Доступно памяти: '+bytes(h.ram_available)+'.');
+      paragraph(h.gpus?.length?'Обнаружена видеокарта. Её использование проверяется при работе модели.':'Видеокарта для AI не подтверждена. Возможность работы проверим пробным запросом.');
+      const details=document.createElement('details');details.className='expert-only';
+      const summary=document.createElement('summary');summary.textContent='Сведения о компьютере';details.append(summary);
+      paragraph('CPU: '+(h.cpu||'неизвестно')+' · RAM: '+bytes(h.ram_total)+' · GPU: '+(h.gpus?.map(g=>g.name+' '+bytes(g.vram_total)).join(', ')||'не подтверждён'),details);
+      content.append(details);
     }
     if(step===2){
-      resourceCard('tts');checkbox(' Подготовить голос позже',skipTTS,v=>{skipTTS=v;saveProgress();});
-      paragraph('Silero xenia работает на CPU. Уже проверенный голос повторно не загружается.');
-      const jobs=document.createElement('div');jobs.id='setupTtsJobs';jobs.setAttribute('aria-live','polite');content.append(jobs);poll();
-    }
-    if(step===3){
       const ollama=data?.ollama;
-      paragraph(data?.engine_external?'LocalMind подключается к уже запущенному локальному Ollama. Моделями управляет сам сервис.':
-        data?.engine_system?'LocalMind проверяет системный Ollama и запускает свой локальный процесс, если порт свободен.':
-        'Движок Ollama входит в установщик LocalMind. Отдельно скачивать или устанавливать Ollama не нужно.');
-      paragraph(ollama?.state==='ready'?(ollama.active_verified?'Нейросеть проверена и готова: '+ollama.active:'Движок работает. Выберите модель и проверьте её коротким запросом.'):(ollama?.message||'Проверяем встроенный движок…'));
-      if(data?.engine)paragraph(data.engine.message);
+      paragraph(ollama?.active_verified?'Модель уже проверена. Можно продолжить.':
+        ollama?.state==='ready'?'Используем установленную модель, если она есть. Подготовка начинается только по твоему действию.':'Локальный AI сейчас недоступен. Попробуй восстановить подключение.');
+      if(data?.engine?.message){
+        const tech=paragraph(data.engine.message);tech.className='expert-only';
+      }
       const storage=data?.model_storage;
       if(storage?.choice_required||storage?.switch_available&&storage.candidates?.some(s=>s.count>0&&!s.selected)){
         paragraph('Найдены локальные хранилища. Можно использовать готовые модели без копирования и повторной загрузки. Совместимость проверим коротким локальным запросом.');
@@ -211,23 +210,32 @@
           });use.disabled=Boolean(store.selected);card.append(use);content.append(card);
         }
       }
-      if(ollama?.saved_model&&!ollama.active_installed)paragraph('Сохранённая модель '+ollama.saved_model+' отсутствует в работающем движке.');
-      if(ollama?.installed?.length)paragraph('Установлены: '+ollama.installed.join(', '));
-      for(const name of ollama?.installed||[])content.append(button('Проверить и использовать '+name,async()=>{
+      const installed=ollama?.installed||[];
+      const smallest=[...(ollama?.installed_choices||[])].sort((a,b)=>a.size-b.size)[0]?.name;
+      const recommended=ollama?.active||smallest;
+      const verify=async(name)=>{
         const buttons=[...content.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
-        try{error.hidden=true;paragraph('Проверяем реальный ответ '+name+'. Первый запуск большой модели может занять до 3 минут.');await modelApi('/select',{model:name});await load();}
+        error.hidden=true;paragraph('Загружаем модель и ждём пробный ответ…');
+        try{await modelApi('/select',{model:name});await load();}
         catch(e){showError(e);buttons.forEach(b=>b.disabled=false);}
-      }));
-      if(ollama?.state!=='ready'&&!storage?.choice_required)content.append(button('Повторить запуск движка',async()=>{try{await api('/runtime/retry',{});await load();}catch(e){showError(e);}}));
+      };
+      if(recommended&&!ollama.active_verified)content.append(button('Проверить рекомендуемую модель',()=>verify(recommended)));
+      if(installed.length){
+        const details=document.createElement('details');
+        const summary=document.createElement('summary');summary.textContent='Выбрать другую установленную модель';details.append(summary);
+        for(const name of installed)details.append(button('Проверить '+name,()=>verify(name)));
+        content.append(details);
+      }
+      if(ollama?.state!=='ready'&&!storage?.choice_required)content.append(button('Восстановить подключение',async()=>{try{await api('/runtime/retry',{});await load();}catch(e){showError(e);}}));
       content.append(button('Обновить состояние',()=>load()));
-      const catalog=button('Выбрать и скачать локальную модель',async()=>{
+      const catalog=button('Посмотреть доступные загрузки',async()=>{
         catalog.disabled=true;
         try{
           const response=await modelApi('/catalog?context=4096');
           for(const row of response.models||[]){
             const card=document.createElement('article');card.className='model-card';
             paragraph(row.name+' · '+bytes(row.size)+(row.size_is_estimate?' (оценка)':'')+' · лицензия '+row.license,card);
-            paragraph('RAM: от '+bytes(row.memory?.ram_minimum)+' · рекомендация '+bytes(row.memory?.ram_recommended)+' · свободно на диске '+bytes(row.disk?.free)+'. '+row.warning,card);
+            paragraph('Память: от '+bytes(row.memory?.ram_minimum)+' · рекомендация '+bytes(row.memory?.ram_recommended)+' · свободно на диске '+bytes(row.disk?.free)+'. '+row.warning,card);
             const label=document.createElement('label');label.className='check';const accept=document.createElement('input');accept.type='checkbox';
             label.append(accept,' Я принимаю лицензию '+row.license+' и разрешаю эту загрузку');card.append(label);
             const disk=document.createElement('input');disk.type='checkbox';
@@ -246,24 +254,21 @@
       const jobs=document.createElement('div');jobs.id='setupModelJobs';jobs.setAttribute('aria-live','polite');content.append(jobs);poll();
       if(data?.offline_model)offlineCard();
     }
-    if(step===4){
-      if(resources().some(r=>!r.skip&&resource(r.kind)?.runtime_installable))
-        paragraph('Библиотеки голоса будут скачаны один раз, в профиль LocalMind. Нужны интернет и 3 ГиБ свободного места.');
-      paragraph('Загрузки разных ресурсов выполняются параллельно. Проверки моделей идут по очереди. Уже готовые файлы сохраняются.');
-      const start=button('Подготовить выбранные ресурсы',async()=>{
-        start.disabled=true;error.hidden=true;
-        const results=await Promise.allSettled(resources().filter(r=>!r.skip&&resource(r.kind)?.state!=='ready').map(r=>api('/voice',{kind:r.kind,...(r.kind==='asr'?{profile:r.profile}:{})})));
-        const failed=results.filter(r=>r.status==='rejected');if(failed.length)showError(Error(failed.map(r=>r.reason.message).join(' · ')));
-        start.disabled=false;poll();
-      });content.append(start);
-      const jobs=document.createElement('div');jobs.id='setupJobs';jobs.setAttribute('aria-live','polite');content.append(jobs);
-      content.append(button('Обновить статус',async()=>{try{data=await api('');await poll();}catch(e){showError(e);}}));
-      paragraph('Можно продолжить, пока идёт подготовка, или завершить настройку без необязательных ресурсов. Ошибочную задачу можно повторить отдельно.');
-    }
-    if(step===5){
-      paragraph(data?.ollama?.active_verified?'Нейросеть проверена реальным ответом и готова.':'Нейросеть ещё не проверена. Вернитесь к этапу «Нейросеть» или подготовьте её позже через помощь.');
-      paragraph('Распознавание речи — '+resourceStatus('asr')+'. Озвучка — '+resourceStatus('tts')+'.');
-      paragraph('Беседы сохраняются локально автоматически. Голосовой ввод доступен после подготовки распознавания.');
+    if(step===3){
+      paragraph(data?.ollama?.active_verified?'Модель ответила на пробный запрос. Можно начать общение.':
+        'Модель ещё не подтвердила готовность. Можно открыть приложение и закончить подготовку позже.');
+      paragraph('Голос необязателен. Можно сразу пользоваться текстом, если модель готова.');
+      checkbox(' Настроить голос позже',skipASR&&skipTTS,v=>{skipASR=skipTTS=v;saveProgress();render();});
+      if(!(skipASR&&skipTTS)){
+        resourceCard('asr');
+        resourceCard('tts');
+        const jobs=document.createElement('div');jobs.id='setupJobs';jobs.setAttribute('aria-live','polite');content.append(jobs);
+        content.append(button('Выбрать микрофон и послушать голос',async()=>{
+          await pauseSetup();
+          $('resumeSetupVoice').hidden=false;$('settingsOpen').click();$('tab-voice').click();
+        }));
+        poll();
+      }
     }
   }
   function offlineCard(){
@@ -288,7 +293,7 @@
         if(finished.length&&!activeImport){
           finished.forEach(job=>reportedAsrJobs.add(job.id));
           await load();
-        }else if(dialog.open&&step===3&&(['checking','verifying','starting','recovering'].includes(data?.engine?.state)||
+        }else if(dialog.open&&step===2&&(['checking','verifying','starting','recovering'].includes(data?.engine?.state)||
             data?.engine?.state==='ready'&&data?.ollama?.state!=='ready'))await load();
       }catch(e){showError(e);}
       finally{loading=null;if(downloadTarget()&&!document.hidden)timer=setTimeout(poll,1500);}
@@ -296,10 +301,8 @@
   }
   function downloadTarget(){
     if(dialog.open){
-      if(step===1)return {root:$('setupAsrJobs'),profile};
-      if(step===2)return {root:$('setupTtsJobs'),kind:'tts'};
-      if(step===3)return {root:$('setupModelJobs')};
-      if(step===4)return {root:$('setupJobs')};
+      if(step===2)return {root:$('setupModelJobs')};
+      if(step===3&&$('setupJobs'))return {root:$('setupJobs')};
     }
     if($('settingsDialog').open&&!$('settings-voice').hidden&&!$('downloadsDialog')?.open)
       return {root:voiceSettingsJobs,profile:$('voiceProfile').value||'cpu-fast'};
@@ -326,7 +329,9 @@
         const found=row=>['ready','unverified'].includes(row.state);
         if(!onboarding.profile&&!prefs.voice_profile&&data.voice?.some(v=>v.kind==='asr'&&v.model==='medium'&&found(v))&&!data.voice?.some(v=>v.kind==='asr'&&v.model==='small'&&found(v)))profile='gpu-quality';
         skipASR=Boolean(onboarding.skip_asr);skipTTS=Boolean(onboarding.skip_tts);
-        if(!onboarding.completed&&Number.isInteger(onboarding.step)&&onboarding.step>=0&&onboarding.step<steps.length)step=onboarding.step;
+        if(!onboarding.completed&&Number.isInteger(onboarding.step)&&onboarding.step>=0){
+          step=onboarding.flow===2?Math.min(3,onboarding.step):([0,3,3,2,3,3][onboarding.step]||0);
+        }
         initialized=true;
       }
       render();
@@ -336,14 +341,16 @@
       poll();
     }catch(e){showError(e);if(first&&!document.querySelector('dialog[open]')){render();dialog.showModal();content.append(button('Повторить проверку',()=>load()));}}
   }
-  function open(){
-    if(data?.onboarding?.completed)step=0;
+  function open(section){
+    if(section==='ai')step=2;else if(section==='voice')step=3;else if(data?.onboarding?.completed)step=0;
     if(!dialog.open)dialog.showModal();
     render();
     load();
   }
   for(const id of ['repeatSetup','helpSetup'])$(id)?.addEventListener('click',()=>{document.querySelectorAll('dialog[open]').forEach(d=>d.close());open();});
-  const repair=button('Подготовить голос / восстановить',open);repair.id='repairVoice';$('settings-voice').append(repair);
+  const resume=button('Вернуться к первому запуску',()=>{$('settingsDialog').close();resume.hidden=true;open();});
+  resume.id='resumeSetupVoice';resume.hidden=true;$('settings-voice').append(resume);
+  const repair=button('Подготовить голос / восстановить',()=>{$('settingsDialog').close();open('voice');});repair.id='repairVoice';$('settings-voice').append(repair);
   const voiceSettings=document.createElement('div');
   const voiceSettingsJobs=document.createElement('div');voiceSettingsJobs.setAttribute('aria-live','polite');
   $('settings-voice').append(voiceSettings,voiceSettingsJobs);

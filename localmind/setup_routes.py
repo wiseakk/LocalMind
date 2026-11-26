@@ -33,6 +33,10 @@ def setup_status():
         installed = [m['name'] for m in tags if isinstance(m, dict) and isinstance(m.get('name'), str)]
         ollama = {'state': 'ready', 'active': manager.active if manager.active in installed else None,
                   'saved_model': manager.active,
+                  'installed_choices': [{'name': m['name'], 'size': m.get('size')}
+                                        for m in tags if isinstance(m, dict) and isinstance(m.get('name'), str)
+                                        and isinstance(m.get('size'), (int,float)) and m['size'] > 0
+                                        and not m.get('remote_host') and not m.get('remote_model')],
                   'active_verified': manager.verified(tags),
                   'active_installed': any(m.get('name') == manager.active for m in tags if isinstance(m, dict)),
                   'installed': [m['name'] for m in tags if isinstance(m, dict) and isinstance(m.get('name'), str)]}
@@ -86,6 +90,7 @@ def select_engine_storage(data: ModelStoreSelection):
 class OnboardingRequest(BaseModel):
     model_config = {'extra': 'forbid'}
     completed: bool | None = None
+    flow: Literal[2] | None = None
     step: int | None = Field(default=None, strict=True, ge=0, le=5)
     profile: Literal['cpu-fast', 'balanced', 'gpu-quality'] = 'cpu-fast'
     skip_asr: bool = False
