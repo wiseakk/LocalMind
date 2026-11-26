@@ -75,11 +75,17 @@ class Workspaces:
                 raise WorkspaceError('Папка принадлежит другому пользователю.')
         key = secrets.token_hex(16)
         with self.lock, self.registry() as db:
-            old = db.execute('SELECT id,granted FROM workspaces WHERE root=?', (str(path),)).fetchone()
+            old = db.execute('SELECT id,granted,device,inode FROM workspaces WHERE root=?', (str(path),)).fetchone()
             if old:
-                if old['granted']:
+                if old['granted'] and (old['device'], old['inode']) == (identity.st_dev, identity.st_ino):
                     return old['id']
+                previous_job = self.jobs.get(old['id'])
+                if previous_job:
+                    previous_job.cancel.set()
+                self.index_path(old['id']).unlink(missing_ok=True)
                 db.execute('DELETE FROM workspaces WHERE id=?', (old['id'],))
+            if db.execute('SELECT count(*) FROM workspaces').fetchone()[0] >= 64:
+                raise WorkspaceError('Лимит 64 рабочих пространства. Удали неиспользуемое пространство.')
             db.execute('INSERT INTO workspaces VALUES (?,?,?,?,?,1,NULL,0)',
                        (key, path.name, str(path), identity.st_dev, identity.st_ino))
         return key

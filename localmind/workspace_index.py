@@ -249,6 +249,8 @@ def query(manager, key, text='', limit=8):
             for term in terms:
                 add(select + ' WHERE instr(lower(c.path),?)>0 LIMIT 25', (term,), 8)
                 add(select + " WHERE instr(' '||lower(c.symbols)||' ',' '||?||' ')>0 LIMIT 25", (term,), 24)
+                if len(term) >= 4:
+                    add(select + ' WHERE instr(lower(c.symbols),?)>0 LIMIT 25', (term,), 6)
             if terms and db.execute("SELECT 1 FROM sqlite_master WHERE name='search'").fetchone():
                 add(select + ' JOIN search s ON s.id=c.id WHERE search MATCH ? ORDER BY bm25(search,0,4,6,1) LIMIT 48',
                     (' OR '.join('"' + term + '"' for term in terms),), 4)
@@ -256,7 +258,9 @@ def query(manager, key, text='', limit=8):
                 for term in terms:
                     add(select + ' WHERE instr(lower(c.body),?)>0 LIMIT 25', (term,), 4)
             else:
-                add(select + " ORDER BY CASE WHEN lower(c.path) LIKE '%readme%' THEN 0 ELSE 1 END, c.first,length(c.path),c.path LIMIT 48",
+                add(select + """ ORDER BY CASE WHEN lower(c.path) LIKE '%readme%' THEN 0
+                    WHEN c.path LIKE '%/routes.%' OR c.path LIKE '%/composer.%' OR c.path LIKE '%/launcher.%' THEN 1
+                    ELSE 2 END, c.first,length(c.path),c.path LIMIT 48""",
                     (), 1)
             hits, counts = [], {}
             for row, score in sorted(rows.values(), key=lambda item: -item[1]):
@@ -283,3 +287,38 @@ def source(manager, key, source_id):
         if not row or not live_file(grant, row['path'], row['stamp']):
             raise WorkspaceError('Источник изменился, отсутствует или недоступен.')
         return {k: row[k] for k in ('id','path','first','last','body','symbols')}
+
+
+def symbol_calls(manager, key, anchor):
+    """Return checked textual call sites, without claiming semantic resolution."""
+    declaration = source(manager, key, anchor)
+    names = declaration['symbols'].split()
+    if len(names) != 1:
+        return []
+    symbol = names[0]
+    pattern = re.compile(r'(?<!\w)' + re.escape(symbol) + r'\s*\(')
+    hits, seen = [], set()
+    with manager.lock:
+        grant = manager.granted(key)
+        with closing(sqlite3.connect(manager.index_path(key))) as db:
+            db.row_factory = sqlite3.Row
+            rows = db.execute('SELECT c.*,f.stamp FROM chunks c JOIN files f USING(path) '
+                              'WHERE instr(c.body,?)>0 ORDER BY c.path,c.first LIMIT 300', (symbol,))
+            for row in rows:
+                if Path(row['path']).suffix.casefold() in ('.md','.txt','.pdf','.json','.toml','.yml','.yaml'):
+                    continue
+                if not live_file(grant, row['path'], row['stamp']):
+                    continue
+                for line_no, line in enumerate(row['body'].split('\n'), row['first']):
+                    if not pattern.search(line) or line.lstrip().startswith(('#', '//', '*')):
+                        continue
+                    definition = DECLARATION.match(line) or TYPED_FUNCTION.match(line)
+                    identity = (row['path'], line_no)
+                    if identity in seen or (definition and definition[1] == symbol):
+                        continue
+                    seen.add(identity)
+                    hits.append({'id': row['id'], 'path': row['path'], 'first': line_no, 'last': line_no,
+                                 'symbols': symbol, 'ref': str(len(hits) + 1)})
+                    if len(hits) == 10:
+                        return hits
+    return hits

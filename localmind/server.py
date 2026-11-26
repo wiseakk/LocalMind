@@ -424,7 +424,7 @@ def _entry(data: ChatRequest):
                 try:
                     if project_turn:
                         sources = (final or {}).get('workspace_sources') or []
-                        if sources:
+                        if sources and (not anchor or is_project_question(data.text)):
                             conversation.workspace_anchor = (ws_id, sources[0]['id'])
                     elif not pending_mode and (not private or (final or {}).get('engine') == 'ollama'):
                         conversation.remember(data.text, final or prepared.initial, prepared.reference, private=private)
@@ -448,11 +448,24 @@ def _entry(data: ChatRequest):
     except RequestBusy as exc:
         raise HTTPException(429,str(exc)) from exc
 
+def _check_workspace_final(final):
+    if final.get('workspace_id'):
+        from .workspaces import manager as workspace_manager, WorkspaceError
+        from .workspace_index import source
+        try:
+            workspace_manager.granted(final['workspace_id'])
+            for hit in final.get('workspace_sources', []):
+                source(workspace_manager, final['workspace_id'], hit['id'])
+        except (WorkspaceError, OSError) as exc:
+            raise ConversationError('Источник проекта изменился или доступ отозван. Повтори запрос.') from exc
+    return final
+
+
 @app.post('/api/chat')
 def chat(data:ChatRequest, x_localmind_key: Annotated[str | None, Header()] = None):
     authorize(x_localmind_key)
     try:
-        return _entry(data).final.result(timeout=90)
+        return _check_workspace_final(_entry(data).final.result(timeout=90))
     except FutureTimeout as exc:
         raise HTTPException(504,'Ответ ещё обрабатывается. Повторите с тем же request_id.') from exc
     except (ConversationError, AttachmentError) as exc:
@@ -851,6 +864,7 @@ def chat_stream(data:ChatRequest, x_localmind_key: Annotated[str | None, Header(
                 if finished:
                     break
             final=await asyncio.to_thread(entry.final.result,90)
+            final=await asyncio.to_thread(_check_workspace_final,final)
             yield json.dumps({'type':'final','data':final},ensure_ascii=False)+'\n'
         except ConversationError as exc:
             # Persistence errors already contain a safe, actionable user message.

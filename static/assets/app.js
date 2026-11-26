@@ -259,8 +259,9 @@ async function sendText(value, vision=null) {
   if(!vision&&pendingVision&&pendingVision.phase!=='completed') cancelVision(pendingVision,'cancelled',false);
   const ids=vision ? [vision.mode==='compare'&&vision.previousId,vision.entry.serverId].filter(Boolean)
     : window.localmindAttachments?.contextIds() || [];
+  const workspaceId=vision?.workspaceId ?? window.localmindWorkspaces?.active();
   const previous=currentConversation.retryTurn;
-  const retry=!vision&&previous&&previous.request.text===text&&previous.request.server_instance===serverInstance&&JSON.stringify(previous.request.attachment_ids)===JSON.stringify(ids)?previous:null;
+  const retry=!vision&&previous&&previous.request.text===text&&previous.request.server_instance===serverInstance&&(previous.request.workspace_id||null)===(workspaceId||null)&&JSON.stringify(previous.request.attachment_ids)===JSON.stringify(ids)?previous:null;
   if(retry&&Date.now()-retry.created>120000){state('Срок безопасного повтора истёк. Проверь результат действия вручную; начни новый разговор.');return;}
   lock(true);
   $('message').value=text;
@@ -282,7 +283,7 @@ async function sendText(value, vision=null) {
   const request = retry?.request || {request_id: crypto.randomUUID(), server_instance:serverInstance, conversation_id:conversationId, text, history: history.slice(-8), actions_authorized:true,
     attachment_ids:ids,local_retrieval:Boolean($('useLocalSources')?.checked),
     response_length:$('responseLength').value, compose_actions:$('composeActions').checked,
-    model:null, ...(vision?{vision_request_id:vision.id}:{}), reasoning:$('reasoning').value, temperature:Number($('temperature').value),
+    model:null, ...(vision?{vision_request_id:vision.id}:{}), ...(workspaceId?{workspace_id:workspaceId}:{}), reasoning:$('reasoning').value, temperature:Number($('temperature').value),
     context_tokens:Number($('contextTokens').value),response_tokens:Number($('responseTokens').value),keep_alive_seconds:Number($('keepAlive').value)};
   const attachmentSnapshot=window.localmindAttachments?.beginSubmission(request)||[];
   const turn={request_id:request.request_id,server_instance:request.server_instance,cancelled:false,controller:null};inFlight=turn;
@@ -344,6 +345,7 @@ async function sendText(value, vision=null) {
       return;
     }
     el.querySelector('.pending')?.remove(); renderLocalMindMessage(el.querySelector('.rendered-message'), finalValue.display_text ?? finalValue.answer);
+    window.localmindWorkspaces?.render(el,finalValue);
     if(finalValue.context_budget?.truncated){const notice=document.createElement('small');notice.className='meta';notice.textContent='Контекст сокращён: часть старой истории или источников не включена.';el.append(notice);}
     for(const source of finalValue.sources || []) {
       const provenance=document.createElement('small');provenance.className='meta';provenance.textContent=`Локальная справка: ${source.filename}, строки ${source.line_start}–${source.line_end}`;el.append(provenance);
@@ -353,9 +355,9 @@ async function sendText(value, vision=null) {
     const meta = document.createElement('pre'); meta.className='meta';
     meta.textContent=`${finalValue.engine} · действие ${finalValue.action_ms || 0} мс · LLM ${finalValue.llm_ms || 0} мс`;
     const raw = document.createElement('pre'); raw.textContent=JSON.stringify(finalValue,null,2);
-    diagnostics.append(summary,meta,raw); el.append(diagnostics); history.push({role:'user',content:text},{role:'assistant',content:finalValue.answer});
+    diagnostics.append(summary,meta,raw); el.append(diagnostics); if(!finalValue.private_workspace_turn)history.push({role:'user',content:text},{role:'assistant',content:finalValue.answer});
     if (history.length > 16) history.splice(0,history.length-16);
-    currentConversation.messages.push({role:'assistant',content:finalValue.answer});
+    currentConversation.messages.push({role:'assistant',content:finalValue.answer,workspaceId:finalValue.workspace_id});
     currentConversation.retryTurn=null;
     currentConversation.serverId=conversationId;currentConversation.instance=serverInstance;
     currentConversation.updated_at=new Date().toISOString();
@@ -365,7 +367,7 @@ async function sendText(value, vision=null) {
     state('Готов к разговору');
     if(!actionSpoken) speech.feed(deltaText ? '' : finalValue.speech_text ?? finalValue.answer,true);
     if(vision){
-      if(finalValue.engine==='ollama')finishVision(vision,el);
+      if(finalValue.engine==='ollama'||finalValue.engine==='workspace')finishVision(vision,el);
       else cancelVision(vision,turn.cancelled?'cancelled':'analysis_failed',true);
     }
     await refresh();
@@ -955,7 +957,7 @@ function visionCurrent(p){return pendingVision===p&&p.owner===conversationId&&p.
 function openVision({question, mode, bubble:host, userBubble=null, userMessage=null}){
   if(pendingVision&&pendingVision.phase!=='completed')cancelVision(pendingVision,'cancelled',false);
   const previous=window.localmindAttachments.currentFrame();
-  const p={id:crypto.randomUUID(), owner:conversationId, instance:serverInstance, question, mode,
+  const p={id:crypto.randomUUID(), owner:conversationId, instance:serverInstance, workspaceId:window.localmindWorkspaces?.active(), question, mode,
     phase:'awaiting_capture', bubble:host, userBubble, userMessage, previousId:previous?.serverId||null};
   pendingVision=p;
   renderVision(p);
@@ -1051,6 +1053,17 @@ for(const [id,event] of [['attachmentPreview','cancel'],['previewClose','click']
     if(pendingVision?.phase==='preview')cancelVision(pendingVision,'cancelled',true);
   },true);
 }
+window.addEventListener('localmind:workspace-changed',event=>{
+  if(pendingVision&&pendingVision.phase!=='completed'&&pendingVision.workspaceId!==event.detail.id)
+    cancelVision(pendingVision,'cancelled',false);
+});
+window.addEventListener('localmind:workspace-revoked',event=>{
+  try{if(JSON.parse($('trace').textContent).workspace_id===event.detail.id)$('trace').textContent='Контекст проекта удалён.';}catch{}
+  for(const item of conversations){
+    item.messages=item.messages.filter(message=>message.workspaceId!==event.detail.id);
+    if(item.retryTurn?.request?.workspace_id===event.detail.id)item.retryTurn=null;
+  }
+});
 function renderDevices(info){
   $('deviceDrawerList').replaceChildren();$('deviceDrawerNote').textContent=info.demo?'DEMO · симуляция. Физические устройства не переключаются.':'REAL · Home Assistant. Состояние физического устройства не опрошено.';
   for(const device of info.devices || []){

@@ -532,7 +532,8 @@ def ollama_chat(messages: list, tools: list, *, response_format: dict | None = N
     # Serialize inference; Ollama schedules placement. Never unload other workloads.
     from .model_memory import memory
     from .model_manager import LocalModelUnavailable
-    with _inference_slot(), memory.using(config.model), httpx.Client(timeout=httpx.Timeout(30, connect=3), trust_env=False) as client:
+    read_timeout = 45 if response_format and 'claims' in response_format.get('properties', {}) else 30
+    with _inference_slot(), memory.using(config.model), httpx.Client(timeout=httpx.Timeout(read_timeout, connect=3), trust_env=False) as client:
         tags = client.get(f'{base_url}/api/tags')
         tags.raise_for_status()
         installed = next((m for m in tags.json().get('models', []) if m.get('name') == config.model), None)

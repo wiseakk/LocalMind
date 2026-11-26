@@ -37,6 +37,7 @@ def response_metrics(data):
     count, duration = data.get('eval_count'), data.get('eval_duration')
     return {'actual_model': data.get('model') if isinstance(data.get('model'), str) else None,
             'tokens_per_second': round(count * 1e9 / duration, 3) if positive(count) and positive(duration) else None,
+            'prompt_eval_count': data.get('prompt_eval_count') if positive(data.get('prompt_eval_count'), zero=True) else None,
             'eval_count': count if positive(count, zero=True) else None,
             'load_ms': milliseconds('load_duration'), 'ollama_ms': milliseconds('total_duration')}
 
