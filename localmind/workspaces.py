@@ -1,5 +1,5 @@
 """Explicit, local workspace grants. Selecting a directory does not scan it."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import os
 from pathlib import Path
 import secrets
@@ -42,7 +42,7 @@ class Workspaces:
     @contextmanager
     def registry(self):
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with sqlite3.connect(self.directory / 'grants.sqlite') as db:
+        with closing(sqlite3.connect(self.directory / 'grants.sqlite')) as db, db:
             db.row_factory = sqlite3.Row
             db.execute('''CREATE TABLE IF NOT EXISTS workspaces (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL, root TEXT UNIQUE NOT NULL,
