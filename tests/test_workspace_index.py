@@ -83,3 +83,20 @@ def test_cancel_preserves_previous_index(project):
     build(manager, key, job)
     assert job.status == 'cancelled'
     assert query(manager, key, 'fixture')['hits']
+
+
+def test_model_citations_are_verified(project):
+    from localmind.workspace_answers import answer
+    manager, key, root = project
+    (root / 'app.py').write_text('def launch_application():\n    return 7\n')
+    index(manager, key)
+
+    def infer(messages, tools, **kwargs):
+        assert not tools and 'def launch_application' in messages[-1]['content']
+        return {'content':'{"claims":[{"text":"Функция возвращает семь.","refs":["1"]}]}'}
+
+    text, citations, _ = answer(manager, key, 'launch_application', infer)
+    assert '[1]' in text and citations[0]['first'] == 1
+    with pytest.raises(WorkspaceError):
+        answer(manager, key, 'launch_application',
+               lambda *args, **kwargs: {'content':'{"claims":[{"text":"Придуманное","refs":["99"]}]}'})

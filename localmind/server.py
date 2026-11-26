@@ -236,6 +236,9 @@ def authorize(key: str | None):
         raise HTTPException(401, 'Неверный ключ доступа')
 
 
+from .workspace_routes import install as install_workspace_routes
+install_workspace_routes(app, authorize)
+
 from .conversation_routes import install_conversation_routes
 install_conversation_routes(app, authorize, SERVER_INSTANCE)
 
