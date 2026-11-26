@@ -94,6 +94,8 @@ app.include_router(model_router)
 app.include_router(unified_router)
 from .setup_routes import router as setup_router
 app.include_router(setup_router)
+from .doctor import router as doctor_router
+app.include_router(doctor_router)
 from .home_routes import router as home_router
 app.include_router(home_router)
 store = RequestStore()

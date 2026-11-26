@@ -22,7 +22,13 @@ const headers = () => ({'X-LocalMind-Key': $('key').value});
 const jsonHeaders = () => ({...headers(), 'Content-Type':'application/json'});
 function state(text) { $('composerState').textContent = text; }
 function scrollEnd() { $('conversation').scrollTop = $('conversation').scrollHeight; }
-function showError(message) { $('errorText').textContent = message; if (!$('errorDialog').open) $('errorDialog').showModal(); }
+const userFailures = {
+  generation_timeout:'Модель отвечает дольше обычного. Можно повторить запрос.',
+  invalid_scope:'Эта папка недоступна для поиска. Выбери разрешённую папку и повтори запрос.',
+  permission_required:'Для этого действия нужен доступ. Проверь разрешения в настройках.',
+  window_unconfirmed:'Запрос на открытие передан. Нужное окно пока не подтверждено. Выбери его вручную.',
+};
+function showError(message) { $('errorText').textContent = userFailures[message] || message; if (!$('errorDialog').open) $('errorDialog').showModal(); }
 async function checked(response) {
   if (!response.ok) {
     let message = `HTTP ${response.status}`;
@@ -205,8 +211,8 @@ function renderStatus(el, value) {
       ? result.data?.directory_name || result.data?.filename || (/^(?:[a-z]:[/\\]|\/)/i.test(resolved||'')?resolved:'Файлы')
       : resolved || result.data?.application || (result.action?.startsWith('devices.')?'Устройство':'Действие');
     const observed={on:'включено',off:'выключено',visible_window:'видимое окно',running:'процесс работает',unknown:'неизвестно',directory_entries:'содержимое папки проверено'};
-    const actual=result.observed_state&&result.execution_status!=='request_accepted'?' · Наблюдение: '+(observed[result.observed_state] || result.observed_state):'';
-    chip.textContent = (result.mode==='DEMO'?'ДЕМО · симуляция · ':'') + target + ' · ' + (result.success ? states[result.execution_status] || result.status_text || 'Проверка завершена' : result.error || result.status_text || 'Действие не выполнено')+actual;
+    const actual=observed[result.observed_state]&&result.execution_status!=='request_accepted'?' · Наблюдение: '+observed[result.observed_state]:'';
+    chip.textContent = (result.mode==='DEMO'?'ДЕМО · симуляция · ':'') + target + ' · ' + (result.success ? states[result.execution_status] || result.status_text || 'Проверка завершена' : userFailures[result.error] || userFailures[result.status_text] || result.error || result.status_text || userFailures[result.execution_status] || 'Действие не выполнено')+actual;
     el.insertBefore(chip, el.querySelector('.rendered-message')); 
     if (result.success && result.action === 'files.smart_search') {
       renderFileResults(el, result.data.files, value);
@@ -218,8 +224,8 @@ function renderStatus(el, value) {
       el.append(details);
     }
     if(result.execution_status==='permission_required') {
-      const permission=document.createElement('button');permission.className='text-button';permission.textContent='Проверить разрешения файлов';
-      permission.addEventListener('click',()=>{$('appsDialog').showModal();loadFilePermissions()});chip.append(permission);
+      const permission=document.createElement('button');permission.className='text-button';permission.textContent='Проверить разрешения';
+      permission.addEventListener('click',()=>{ $('settingsOpen').click(); $('tab-capabilities').click(); });chip.append(permission);
     }
     renderFileConfirmation(chip,result,value);
     const choices=document.createElement('div');choices.className='window-choices';choices.setAttribute('role','group');choices.setAttribute('aria-label','Выбор конкретного окна');

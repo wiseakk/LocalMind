@@ -2320,3 +2320,9 @@ button:disabled{opacity:.65}
 .product-cards{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
 .product-cards .notice{margin:0}
 #microphoneLevel{width:min(100%,20rem);height:.75rem}
+
+#doctorDialog{width:min(660px,calc(100vw - 28px));overflow-wrap:anywhere}
+#doctorDialog .doctor-result{margin-block:10px}
+#doctorDialog .doctor-result h3{margin:0;font-size:1rem}
+#doctorDialog summary{cursor:pointer}
+#doctorProgress:empty{display:none}

@@ -1,0 +1,34 @@
+from localmind import doctor
+
+
+def test_doctor_checks_actual_search_and_isolated_project():
+    assert doctor.filesystem_test()
+    if doctor.sys.platform == 'linux':
+        assert doctor.workspace_test()
+
+
+def test_doctor_missing_components_keep_manual_checks_unverified(monkeypatch):
+    def no_engine(*args):
+        raise doctor.httpx.ConnectError('private address')
+    monkeypatch.setattr(doctor, 'ollama_json', no_engine)
+    monkeypatch.setattr(doctor, 'voice_status', lambda: {
+        'profiles': [], 'default_profile': 'cpu-fast', 'tts_installed': False})
+    monkeypatch.setattr(doctor, 'portal_owner', lambda: False)
+    rows = {row['label']: row for row in doctor.inspect(run_tests=True)['checks']}
+    assert rows['Локальный AI']['status'] == 'error'
+    assert 'private address' not in str(rows)
+    assert rows['Модель ассистента']['status'] == 'setup'
+    assert rows['Микрофон и динамики']['status'] == 'unverified'
+    assert 'Пробный ответ AI' not in rows
+    assert 'Пробная озвучка' not in rows
+
+
+def test_doctor_rejects_parallel_requests():
+    import pytest
+    doctor._slot.acquire()
+    try:
+        with pytest.raises(doctor.HTTPException) as error:
+            doctor.doctor(doctor.DoctorRequest())
+        assert error.value.status_code == 409
+    finally:
+        doctor._slot.release()
