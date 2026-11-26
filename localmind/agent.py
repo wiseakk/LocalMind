@@ -493,11 +493,22 @@ def _vision_memory_error(value):
                           str(value)[:8192], re.I))
 
 
+class ModelMemoryUnavailable(ValueError):
+    """The local inference service reported a resource allocation failure."""
+
+
+def _raise_model_memory(error, has_images):
+    if not _vision_memory_error(error):
+        return
+    if has_images:
+        raise VisionUnavailable('Недостаточно памяти для анализа. Выбери меньшую область или уменьшенный снимок.')
+    raise ModelMemoryUnavailable('Не хватает памяти для запуска модели. Закрой тяжёлые приложения или выбери меньшую модель в настройках AI.')
+
+
 def _check_ollama_response(response, has_images):
-    if has_images and response.status_code >= 400:
+    if response.status_code >= 400:
         detail = b''.join(_bounded_bytes(response, maximum=8192)).decode('utf-8', errors='replace')
-        if _vision_memory_error(detail):
-            raise VisionUnavailable('Недостаточно памяти для анализа. Выбери меньшую область или уменьшенный снимок.')
+        _raise_model_memory(detail, has_images)
     response.raise_for_status()
 
 
@@ -550,8 +561,7 @@ def ollama_chat(messages: list, tools: list, *, response_format: dict | None = N
             with client.stream('POST', f'{base_url}/api/chat', json=body) as response:
                 _check_ollama_response(response, has_images)
                 data = json.loads(b''.join(_bounded_bytes(response, maximum=131072)))
-                if has_images and _vision_memory_error(data.get('error')):
-                    raise VisionUnavailable('Недостаточно памяти для анализа. Выбери меньшую область или уменьшенный снимок.')
+                _raise_model_memory(data.get('error'), has_images)
                 if data.get('error') or (has_images and data.get('message', {}).get('tool_calls')):
                     raise ValueError('Model generation failed')
                 from .model_manager import observe
@@ -569,8 +579,7 @@ def ollama_chat(messages: list, tools: list, *, response_format: dict | None = N
                 chunk = json.loads(line)
                 if not isinstance(chunk, dict):
                     raise ValueError('Malformed model chunk')
-                if has_images and _vision_memory_error(chunk.get('error')):
-                    raise VisionUnavailable('Недостаточно памяти для анализа. Выбери меньшую область или уменьшенный снимок.')
+                _raise_model_memory(chunk.get('error'), has_images)
                 if chunk.get('error') or chunk.get('message', {}).get('tool_calls'):
                     raise ValueError('Unexpected model action/error')
                 content += chunk.get('message', {}).get('content', '')
@@ -1217,8 +1226,11 @@ def _complete_reply(prepared: PreparedReply) -> dict:
             manager.granted(key)
             response.update(answer=text, engine='workspace', workspace_id=key, workspace_sources=lines)
             generated_speech = text
-        except WorkspaceError as exc:
+        except (WorkspaceError, ModelMemoryUnavailable, VisionUnavailable) as exc:
             response.update(answer=str(exc), engine='workspace-unavailable')
+        except httpx.TimeoutException:
+            response.update(answer='Модель отвечает на вопрос о проекте дольше обычного. Повтори вопрос или выбери меньшую модель.',
+                            engine='workspace-unavailable', generation_error='generation_timeout')
         except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError):
             response.update(answer='Не удалось получить ответ, подтверждённый источниками проекта.', engine='workspace-unavailable')
     elif prepared.result is not None and prepared.compose_actions:
@@ -1246,8 +1258,13 @@ def _complete_reply(prepared: PreparedReply) -> dict:
             response.update(answer=str(exc), engine='vision-unavailable')
         except ContextBudgetError as exc:
             response.update(answer=str(exc), engine='context-budget')
+        except ModelMemoryUnavailable as exc:
+            response.update(answer=str(exc), engine='offline-error', generation_error='insufficient_memory')
+        except httpx.TimeoutException:
+            response.update(answer='Модель отвечает дольше обычного. Можно повторить запрос.',
+                            engine='offline-error', generation_error='generation_timeout')
         except (httpx.HTTPError, ValueError, KeyError, TypeError):
-            response.update(answer='Не удалось получить корректный ответ от локальной модели. Проверь Ollama и загрузку модели ' + (prepared.generation or defaults()).model + '.',
+            response.update(answer='Локальная модель не ответила. Проверь подключение и выбранную модель в настройках AI.',
                             engine='offline-error')
     response['llm_ms'] = round((time.monotonic() - started) * 1000)
     response['latency_ms'] = round((time.monotonic() - prepared.started) * 1000)

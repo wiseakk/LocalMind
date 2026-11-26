@@ -97,11 +97,11 @@
   window.addEventListener('localmind-product-info',e=>{
     info=e.detail;showAccess();
     const recognition=$('simpleRecognitionStatus');
-    if(recognition)recognition.textContent=info.voice_available?'Распознавание подготовлено. Проверь короткую запись перед началом.':'Распознавание ещё не готово. Подготовь голос или используй текст.';
+    if(recognition)recognition.textContent=info.voice?.profiles?.some(row=>row.ready)?'Распознавание подготовлено. Проверь короткую запись перед началом.':'Распознавание ещё не готово. Подготовь голос или используй текст.';
     const voices=info.voice?.voices||[];
     for (const option of $('ttsVoice')?.options||[]){
       const voice=voices.find(item=>item.id===option.value);
-      if(voice)option.disabled=!voice.installed&&option.value!==$('ttsVoice').value;
+      if(voice)option.disabled=!voice.ready&&option.value!==$('ttsVoice').value;
     }
   });
   if($('simpleAccessCards')){
@@ -113,8 +113,8 @@
   }
   $('recommendRecognition')?.addEventListener('click',()=>{
     const speech=info.voice?.profiles||[];
-    const selected=speech.find(row=>row.id==='cpu-fast'&&row.installed)
-      || speech.find(row=>row.id==='gpu-quality'&&row.installed);
+    const selected=speech.find(row=>row.id==='cpu-fast'&&row.ready)
+      || speech.find(row=>row.id==='gpu-quality'&&row.ready);
     if(!selected){$('simpleRecognitionStatus').textContent='Подготовь распознавание. Рекомендуется лёгкая модель речи.';return;}
     $('voiceProfile').value=selected.id;$('voiceProfile').dispatchEvent(new Event('change'));
     $('simpleRecognitionStatus').textContent='Рекомендуемый режим сохранён. Можно проверить запись.';
