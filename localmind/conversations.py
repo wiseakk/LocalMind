@@ -39,6 +39,7 @@ class Conversation:
     file_results: tuple[str, ...] = ()
     screen_history: list = field(default_factory=list)
     screen_request: tuple | None = None
+    workspace_anchor: tuple | None = None
     topic: str = ''
     facts: list = field(default_factory=list)
     attachments: dict = field(default_factory=dict)
@@ -315,6 +316,7 @@ class ConversationStore:
             conversation.file_results = ()
             conversation.screen_history.clear()
             conversation.screen_request = None
+            conversation.workspace_anchor = None
             conversation.facts.clear()
             conversation.attachments.clear()
             conversation.focus, conversation.topic = None, ''

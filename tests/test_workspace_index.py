@@ -100,3 +100,40 @@ def test_model_citations_are_verified(project):
     with pytest.raises(WorkspaceError):
         answer(manager, key, 'launch_application',
                lambda *args, **kwargs: {'content':'{"claims":[{"text":"Придуманное","refs":["99"]}]}'})
+
+
+def test_workspace_turn_context_cannot_cross_revocation(project, monkeypatch):
+    from fastapi.testclient import TestClient
+    from localmind import agent, server, workspaces
+    from localmind.conversations import ConversationStore
+    from localmind.requests import RequestStore
+
+    manager, key, root = project
+    (root / 'app.py').write_text('def launch_application():\n    return 7\n')
+    index(manager, key)
+    monkeypatch.setattr(workspaces, 'manager', manager)
+    conversations, requests = ConversationStore(path=root.parent / 'chat.sqlite'), RequestStore()
+    monkeypatch.setattr(server, 'conversations', conversations)
+    monkeypatch.setattr(server, 'store', requests)
+    calls = []
+    def infer(messages, tools, **kwargs):
+        assert not tools
+        calls.append(messages[-1]['content'])
+        return {'content': '{"claims":[{"text":"Возвращает семь.","refs":["1"]}]}'}
+    monkeypatch.setattr(agent, 'ollama_chat', infer)
+    try:
+        with TestClient(server.app, base_url='http://127.0.0.1', client=('127.0.0.1', 321)) as client:
+            chat = {'conversation_id': conversations.create(), 'workspace_id': key}
+            first = {**chat, 'text': 'Найди функцию launch_application', 'request_id': 'work-test-1'}
+            initial = client.post('/api/chat', json=first)
+            assert initial.status_code == 200, initial.text
+            assert initial.json()['workspace_sources'][0]['path'] == 'app.py'
+            second = client.post('/api/chat', json={**chat, 'text': 'А где она вызывается?'})
+            assert second.json()['workspace_sources'][0]['path'] == 'app.py'
+            assert 'launch_application' in calls[-1]
+            assert client.post('/api/chat', json={**chat, 'text': 'Открой этот файл'}).json()['workspace_open']
+            assert not conversations.read(chat['conversation_id'])['messages']
+            manager.revoke(key)
+            assert client.post('/api/chat', json=first).status_code == 409
+    finally:
+        requests.close()

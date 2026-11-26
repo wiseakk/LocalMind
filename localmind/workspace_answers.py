@@ -13,7 +13,7 @@ def is_project_question(text, previous=False):
         return False
     if re.search(r'\b(?:проект\w*|модул\w*|исходник\w*|функци\w*|класс\w*|traceback|стек вызовов|код)\b', text, re.I):
         return not re.match(r'^(?:удали|создай|перезапиши|открой|запусти|выключи|закрой)\b', text, re.I)
-    return previous and bool(re.match(r'^(?:а\s+)?(?:где (?:она|он|это)|как (?:она|он|это)|'
+    return previous and bool(re.match(r'^(?:а\s+)?(?:где (?:она|он|это)|как (?:она|он|это|её|ее|его)|'
                                       r'объясни|почему здесь|в каких файлах|что (?:она|он) делает)', text, re.I))
 
 
@@ -22,9 +22,18 @@ def evidence(manager, key, question, *, anchor=None):
         terms = ''
     else:
         terms = question
+        for pattern, words in (
+            (r'запуск|запуска', 'launch spawn start'),
+            (r'приложени', 'application app'),
+            (r'интерфейс', 'ui frontend client'),
+            (r'обработчик', 'handler route dispatch'),
+            (r'поиск', 'search find query'),
+        ):
+            if re.search(pattern, question, re.I):
+                terms += ' ' + words
         if anchor:
             current = source(manager, key, anchor)
-            terms = current['symbols'] + ' ' + current['path'] + ' ' + question
+            terms = current['symbols'] + ' ' + current['path'] + ' ' + terms
     result = query(manager, key, terms, limit=10)
     hits = []
     budget = 6500

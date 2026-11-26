@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import ipaddress
 import json
+import re
 import threading
 import time
 import uuid
@@ -124,6 +125,8 @@ class ChatRequest(BaseModel):
     attachment_ids: list[Annotated[str, Field(min_length=32, max_length=64, pattern=r'^[a-zA-Z0-9_-]+$')]] = Field(default_factory=list, max_length=8)
 
     vision_request_id: str | None = Field(default=None, pattern=r'^[a-f0-9-]{36}$')
+
+    workspace_id: str | None = Field(default=None, pattern=r'^[0-9a-f]{32}$')
 
     @model_validator(mode='after')
     def require_content(self):
@@ -348,6 +351,15 @@ def _entry(data: ChatRequest):
     # Omitting a control uses the saved per-model value. Explicitly supplying
     # its API default is a different request, even if model_dump is identical.
     payload['generation_overrides'] = sorted(controls & data.model_fields_set)
+    from .workspaces import manager as workspace_manager, WorkspaceError
+    from .workspace_answers import is_project_question
+    if data.workspace_id:
+        try:
+            with workspace_manager.lock:
+                grant = workspace_manager.granted(data.workspace_id)
+            payload['workspace_generation'] = grant['updated']
+        except (WorkspaceError, OSError) as exc:
+            raise HTTPException(409, 'Пространство недоступно или разрешение отозвано.') from exc
     fingerprint=hashlib.sha256(json.dumps(payload,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     def prepare_turn():
         # Client history remains accepted for wire compatibility, but is never
@@ -370,27 +382,51 @@ def _entry(data: ChatRequest):
             elif not any(source.get('kind') == 'image' and not source.get('ephemeral') for source in context):
                 pending_mode = screen_intent(data.text, has_frame=bool(screen_sources))
 
-            private = bool(screen_sources)
+            ws_id = data.workspace_id
+            saved_anchor = conversation.workspace_anchor
+            if saved_anchor and saved_anchor[0] != ws_id:
+                conversation.workspace_anchor = saved_anchor = None
+            anchor = saved_anchor[1] if saved_anchor else None
+            open_workspace_source = bool(anchor and re.fullmatch(r'открой\s+(?:этот|тот)\s+файл[.!?]*',
+                                                              data.text.strip(), re.I))
+            project_turn = bool(ws_id and not pending_mode and
+                                (open_workspace_source or is_project_question(data.text, bool(anchor))))
+            private = bool(screen_sources) or project_turn
             if not private and not pending_mode:
                 conversation.draft = data.text
                 conversations._save_state(conversation)
-            prepared = prepare_reply(data.text, [], data.actions_authorized, data.response_length,
-                                     data.compose_actions, generation, conversation=conversation, local_retrieval=data.local_retrieval,
-                                     document_facts=[] if pending_mode else context, llm_first=not pending_mode)
+            if project_turn:
+                from .agent import PreparedReply
+                use_anchor = anchor if open_workspace_source or not is_project_question(data.text) else None
+                prepared = PreparedReply(data.text, [], data.response_length, False, time.monotonic(),
+                    {'answer': 'Сверяю источники проекта…', 'engine': 'pending', 'action_results': [], 'conversation_id': conversation.id},
+                    generation=generation, document_facts=context, workspace=(ws_id, use_anchor, open_workspace_source))
+            else:
+                prepared = prepare_reply(data.text, [], data.actions_authorized, data.response_length,
+                                         data.compose_actions, generation, conversation=conversation, local_retrieval=data.local_retrieval,
+                                         document_facts=[] if pending_mode else context, llm_first=not pending_mode)
             if pending_mode:
                 prepared.dialogue = False
                 prepared.initial.update(answer='Выбери область экрана, которую нужно проанализировать.',
                     engine='screen-consent-required',
                     vision_intent={'name': 'vision.capture_and_analyze', 'mode': pending_mode})
-            elif private:
+            elif private and not project_turn:
                 prepared.history.extend(conversation.screen_history)
                 prepared.initial['private_screen_turn'] = True
+            if project_turn:
+                prepared.initial['private_workspace_turn'] = True
+                if screen_sources:
+                    prepared.initial['private_screen_turn'] = True
             prepared.initial.update(request_id=data.request_id, server_instance=SERVER_INSTANCE)
             from .results import output_channels
             prepared.initial.update(output_channels(prepared.initial['answer'], prepared.initial['action_results'], prepared.initial.get('speech_text')))
             def finish(final):
                 try:
-                    if not pending_mode and (not private or (final or {}).get('engine') == 'ollama'):
+                    if project_turn:
+                        sources = (final or {}).get('workspace_sources') or []
+                        if sources:
+                            conversation.workspace_anchor = (ws_id, sources[0]['id'])
+                    elif not pending_mode and (not private or (final or {}).get('engine') == 'ollama'):
                         conversation.remember(data.text, final or prepared.initial, prepared.reference, private=private)
                 finally:
                     conversations.release(conversation)

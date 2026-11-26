@@ -633,6 +633,7 @@ class PreparedReply:
     retrieval_facts: object = None
     document_facts: object = None
     context_budget: object = None
+    workspace: object = None
 
 
 def _confirmed_file_read(result):
@@ -1188,7 +1189,38 @@ def _complete_reply(prepared: PreparedReply) -> dict:
     response = dict(prepared.initial)
     generated_speech = None
     started = time.monotonic()
-    if prepared.result is not None and prepared.compose_actions:
+    if prepared.workspace:
+        from .workspace_answers import answer as project_answer, visual_clues
+        from .workspace_index import source
+        from .workspaces import manager, WorkspaceError
+        from .attachments import inference_attachments, attachment_sources
+        key, anchor, show_source = prepared.workspace
+        try:
+            if show_source:
+                hit = source(manager, key, anchor)
+                lines = [{field: hit[field] for field in ('id','path','first','last','symbols')}]
+                text = 'Открыт проверенный фрагмент источника.'
+                response['workspace_open'] = True
+            else:
+                _, images = inference_attachments(prepared.document_facts or [])
+                clues = visual_clues(images, ollama_chat) if images else ''
+                if images and not clues and not anchor:
+                    text, lines = 'На снимке не удалось прочитать проверяемые признаки ошибки. Выбери меньшую область.', []
+                else:
+                    text, lines, search_ms = project_answer(manager, key, prepared.text, ollama_chat,
+                                                            anchor=anchor, clues=clues)
+                    response['workspace_search_ms'] = search_ms
+                if images:
+                    response.update(context_sources=attachment_sources(prepared.document_facts),
+                                    attachment_state='included_in_inference')
+            manager.granted(key)
+            response.update(answer=text, engine='workspace', workspace_id=key, workspace_sources=lines)
+            generated_speech = text
+        except WorkspaceError as exc:
+            response.update(answer=str(exc), engine='workspace-unavailable')
+        except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError):
+            response.update(answer='Не удалось получить ответ, подтверждённый источниками проекта.', engine='workspace-unavailable')
+    elif prepared.result is not None and prepared.compose_actions:
         try:
             commentary = _compose_action(prepared)
             response.update(answer=commentary, commentary=commentary, engine='ollama-action')
@@ -1221,7 +1253,7 @@ def _complete_reply(prepared: PreparedReply) -> dict:
     if prepared.context_budget:
         response['context_budget'] = prepared.context_budget
     speech = response.get('speech_text')
-    if prepared.dialogue or prepared.compose_actions and prepared.result:
+    if prepared.workspace or prepared.dialogue or prepared.compose_actions and prepared.result:
         speech = generated_speech if generated_speech is not None else response['answer']
     response.update(output_channels(response['answer'], response.get('action_results', []), speech))
     return response
