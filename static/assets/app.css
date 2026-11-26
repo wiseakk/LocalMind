@@ -2314,3 +2314,9 @@ button:disabled{opacity:.65}
   gap: .4rem;
   margin-top: .45rem;
 }
+
+#simpleModelCard strong,.product-cards strong{overflow-wrap:anywhere}
+#simpleModelCard p,.product-cards p{margin:.45rem 0}
+.product-cards{display:grid;gap:.65rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.product-cards .notice{margin:0}
+#microphoneLevel{width:min(100%,20rem);height:.75rem}

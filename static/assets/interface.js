@@ -41,10 +41,10 @@
   appearance();
   let applying=false,preferenceWrites=Promise.resolve();
   const changedChoices=new Set();
-  const preferenceNames={theme:'theme',reduceMotion:'reduce_motion',lowPerformance:'low_performance',voiceProfile:'voice_profile',ttsVoice:'tts_voice',speak:'speak'};
+  const preferenceNames={theme:'theme',reduceMotion:'reduce_motion',lowPerformance:'low_performance',voiceProfile:'voice_profile',ttsVoice:'tts_voice',speak:'speak',responseLength:'response_length',expertMode:'expert_mode',voiceVolume:'voice_volume',voiceRate:'voice_rate'};
   async function saveChoice(id){
     if(applying)return;
-    const input=byId(id),value=input.type==='checkbox'?input.checked:input.value;
+    const input=byId(id),value=input.type==='checkbox'?input.checked:['voiceVolume','voiceRate'].includes(id)?Number(input.value):input.value;
     changedChoices.add(id);
     preferenceWrites=preferenceWrites.catch(()=>{}).then(async()=>{
       try{
@@ -62,7 +62,7 @@
         if(changedChoices.has(id))continue;
         let value=event.detail[name];if(value===undefined)continue;
         if(id==='voiceProfile'&&value==='balanced')value='cpu-fast';
-        const input=byId(id);if(input.type==='checkbox')input.checked=value;else input.value=value;
+        const input=byId(id);if(!input)continue;if(input.type==='checkbox')input.checked=value;else input.value=value;
         input.dispatchEvent(new Event('change'));
       }
     }finally{applying=false;}

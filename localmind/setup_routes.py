@@ -105,6 +105,10 @@ class PreferencesRequest(BaseModel):
     low_performance: bool | None = None
     voice_profile: Literal['cpu-fast', 'balanced', 'gpu-quality'] | None = None
     tts_voice: Literal['ru_RU-denis-medium', 'silero-v5_6-ru', 'chatterbox-v3-ru'] | None = None
+    response_length: Literal['brief', 'normal', 'detailed'] | None = None
+    expert_mode: bool | None = None
+    voice_volume: int | None = Field(default=None, ge=0, le=100)
+    voice_rate: Literal[0.8, 1.0, 1.2] | None = None
     speak: bool | None = None
 
 

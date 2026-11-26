@@ -36,17 +36,22 @@ def update(section, values):
     allowed = {
         'onboarding': {'completed', 'step', 'profile', 'skip_asr', 'skip_tts'},
         'tour': {'completed', 'skipped'},
-        'preferences': {'theme', 'reduce_motion', 'low_performance', 'voice_profile', 'tts_voice', 'speak'},
+        'preferences': {'theme', 'reduce_motion', 'low_performance', 'voice_profile', 'tts_voice', 'speak', 'response_length', 'expert_mode', 'voice_volume', 'voice_rate'},
     }
     if section not in allowed or set(values) - allowed[section]:
         raise ValueError('Неизвестная настройка.')
     choices = {'theme': {'dark', 'light'}, 'profile': {'cpu-fast', 'balanced', 'gpu-quality'},
                'voice_profile': {'cpu-fast', 'balanced', 'gpu-quality'},
+               'response_length': {'brief','normal','detailed'},
+               'voice_rate': {0.8,1.0,1.2},
                'tts_voice': {'ru_RU-denis-medium', 'silero-v5_6-ru', 'chatterbox-v3-ru'}}
     for key, value in values.items():
         if key in choices:
             if value not in choices[key]:
                 raise ValueError('Недопустимое значение настройки.')
+        elif key == 'voice_volume':
+            if type(value) is not int or not 0 <= value <= 100:
+                raise ValueError('Громкость должна быть от 0 до 100.')
         elif key == 'step':
             if type(value) is not int or not 0 <= value <= 5:
                 raise ValueError('Недопустимый шаг настройки.')

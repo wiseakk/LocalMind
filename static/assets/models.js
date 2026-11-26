@@ -30,6 +30,7 @@
         option.textContent = row.name; option.disabled = row.selectable === false;
         select.append(option);
       }
+      window.dispatchEvent(new CustomEvent('localmind-model-inventory',{detail:data}));
       activeSelection = data.active || data.default || '';
       select.value = activeSelection;
       window.dispatchEvent(new CustomEvent('localmind-model-selected',{detail:{...data.generation,model:activeSelection}}));
@@ -66,13 +67,14 @@
       }
       if (data.last_response) observe(data.last_response);
       await refreshHardware();
-    } catch (error) { $('modelStatus').textContent = error.message; }
+    } catch (error) { $('modelStatus').textContent = error.message;window.dispatchEvent(new CustomEvent('localmind-model-inventory',{detail:{models:[],error:true}})); }
   }
   async function refreshHardware() {
     let box=$('hardwareTelemetry');
     if(!box){box=document.createElement('pre');box.className='mini model-card expert-only';box.id='hardwareTelemetry';$('installedModels').append(box);}
     try {
       const h = await api('/hardware');
+      window.dispatchEvent(new CustomEvent('localmind-hardware',{detail:h}));
       box.textContent = `CPU: ${unknown(h.cpu)} · ${unknown(h.cpu_percent)}%\nRAM всего / доступно: ${bytes(h.ram_total)} / ${bytes(h.ram_available)}\n` +
         (h.gpus || []).map(g => `${unknown(g.name)}: VRAM всего / занято ${bytes(g.vram_total)} / ${bytes(g.vram_used)} · GPU ${unknown(g.utilization)}%`).join('\n') +
         `\nNVIDIA: ${unknown(h.gpu_status)}. Память устройства включает другие приложения.`;

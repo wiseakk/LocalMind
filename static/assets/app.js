@@ -401,6 +401,7 @@ async function refresh() {
     }
     if(!historyLoaded)await loadConversations();
     window.localmindScene?.observeInfo(info);
+    window.dispatchEvent(new CustomEvent('localmind-product-info',{detail:info}));
     $('status').textContent='Сервер подключён'; $('connectionDot').classList.add('online'); $('model').textContent=window.localmindModels?.lastModel || 'Модель ещё не использовалась';
     $('mode').textContent=info.demo?'DEMO':'REAL · HA';
     $('mode').classList.toggle('real',!info.demo);
@@ -447,6 +448,8 @@ const speech = new LocalMindSpeech({
   },
   cancelRequest:async(generation_id)=>fetch('/api/tts/cancel',{method:'POST',headers:jsonHeaders(),body:JSON.stringify({generation_id})}),
   enabled:()=>$('speak').checked,
+  volume:()=>Number($('voiceVolume')?.value ?? 100)/100,
+  rate:()=>Number($('voiceRate')?.value ?? 1),
   voice:()=>$('ttsVoice')?.value || 'silero-v5_6-ru',
   report:message=>{state(message);$('voiceStatus').textContent=message;}
 });
@@ -506,6 +509,15 @@ function showSTTProfile(){
   if($('sttProfileMeasurement'))$('sttProfileMeasurement').textContent=measured?`Последний замер worker (${measured.device}/${measured.compute_type}): RAM ${mib(measured.resources?.rss_bytes)}, VRAM ${mib(measured.resources?.vram_bytes)}, inference ${measured.inference_ms??'—'} мс. ${measured.resources?.gpu||measured.resources?.cpu||'Оборудование неизвестно'}. Замер после запроса, не пик; включает весь worker.`:'RAM, VRAM и задержка: ещё не измерены на этом компьютере.';
 }
 $('voiceProfile').addEventListener('change',()=>{try{localStorage.setItem('localmind.sttProfile.v1',$('voiceProfile').value);}catch(_){}showSTTProfile();});
+try{
+  const remembered=localStorage.getItem('localmind.microphone.v2');
+  if(remembered){
+    const select=$('microphoneDevice');select.append(new Option('Ранее выбранный микрофон',remembered));select.value=remembered;
+  }
+}catch{}
+$('microphoneDevice')?.addEventListener('change',event=>{
+  try{localStorage.setItem('localmind.microphone.v2',event.target.value);}catch{}
+});
 async function refreshMicrophones(){
   const selector=$('microphoneDevice');
   if(!selector || !navigator.mediaDevices?.enumerateDevices)return;

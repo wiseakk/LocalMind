@@ -41,9 +41,9 @@ function nameSafeCut(buffer,cut) {
   return cut;
 }
 class LocalMindSpeech {
-  constructor({request, cancelRequest, enabled, voice, report}) {
+  constructor({request, cancelRequest, enabled, voice, report, volume, rate}) {
     this.request=request;this.enabled=enabled;this.voice=voice;this.report=report;
-    this.cancelRequest=cancelRequest;
+    this.cancelRequest=cancelRequest;this.volume=volume;this.rate=rate;
     this.epoch=0;this.session=null;
   }
   start() {
@@ -126,6 +126,7 @@ class LocalMindSpeech {
     s.playing=true;
     const chunk=s.audio.shift();s.url=URL.createObjectURL(chunk.blob);
     const audio=new Audio(s.url);s.current=audio;
+    audio.volume=this.volume?.()??1;audio.playbackRate=this.rate?.()??1;
     s.releaseAmplitude=window.LocalMindAudio?.start(audio,'speaking');
     const complete=()=>{
       if(!this.valid(s))return;
