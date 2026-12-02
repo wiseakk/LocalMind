@@ -298,3 +298,15 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 #settingsDialog{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
 #settingsDialog .settings-layout{height:auto;max-height:none;align-items:start}
 #settingsDialog .settings-tabs,#settingsDialog .settings-panel{overflow:visible}
+
+#settingsDialog[data-compact]{width:min(560px,calc(100vw - 24px))}
+#settingsDialog[data-compact] .settings-layout{display:block}
+#settingsDialog[data-compact] .settings-heading{gap:.65rem}
+#settingsDialog[data-compact] .settings-heading h2{flex:1;margin:0;font:600 1.24rem Onest,sans-serif}
+.settings-group h3{margin:.65rem 0 .25rem;font-size:.92rem;color:var(--muted)}
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:.8rem;min-height:44px;border-bottom:1px solid var(--line);font-size:.9rem}
+.setting-row small{display:block;color:var(--muted);max-width:22ch;overflow-wrap:anywhere}
+#settingsDialog .setting-row label{margin:0}
+.setting-row button,.setting-row select{padding:.35rem .65rem;min-height:32px}
+.settings-system{justify-content:flex-start;flex-wrap:wrap;border:0}
+#homeSpeakSlot input{width:18px;height:18px}

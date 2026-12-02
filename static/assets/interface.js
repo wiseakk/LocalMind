@@ -3,9 +3,22 @@
   'use strict';
   const byId=id=>document.getElementById(id);
   const tabs=[...document.querySelectorAll('[data-settings]')];
+  const dialog=byId('settingsDialog'), home=byId('settingsHome'), back=byId('settingsBack');
+  function showHome(){
+    if(!dialog.dataset.compact)return;
+    home.hidden=false;back.hidden=true;byId('settingsTitle').textContent='Настройки';
+    for(const tab of tabs)byId('settings-'+tab.dataset.settings).hidden=true;
+    dialog.scrollTop=0;
+  }
+  window.localmindSettingsHome=showHome;
+  back?.addEventListener('click',()=>{showHome();byId('homeModelOpen').focus();});
   function select(tab,focus=false) {
+    if(dialog.dataset.compact){
+      home.hidden=true;back.hidden=false;byId('settingsTitle').textContent=tab.textContent;dialog.scrollTop=0;
+    }
     for(const item of tabs){const active=item===tab;item.setAttribute('aria-selected',String(active));item.tabIndex=active?0:-1;byId('settings-'+item.dataset.settings).hidden=!active;}
-    if(focus)tab.focus();
+    if(focus&&!dialog.dataset.compact)tab.focus();
+    if(dialog.dataset.compact)dialog.focus({preventScroll:true});
   }
   tabs.forEach(tab=>{
     tab.addEventListener('click',()=>select(tab));

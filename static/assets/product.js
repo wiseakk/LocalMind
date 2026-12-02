@@ -25,7 +25,21 @@
   };
   $('modelsOpen').addEventListener('click',show);
   $('model').addEventListener('click',show);
-  $('tab-model')?.click();
+  $('settingsDialog').dataset.compact='true';
+  $('settingsRoutes').hidden=true;
+  const length=$('responseLength'), speak=$('speak');
+  const lengthLabel=length.closest('label'), speakLabel=speak.closest('label');
+  $('homeResponseSlot').append(length);$('homeSpeakSlot').append(speak);
+  lengthLabel.remove();speakLabel.remove();
+  $('settingsOpen').addEventListener('click',()=>window.localmindSettingsHome?.());
+  for(const [id,tab] of [['homeModelOpen','model'],['homeVoiceOpen','voice'],['homeAdvanced','advanced']]){
+    $(id).onclick=()=>$('tab-'+tab).click();
+  }
+  const micChoice=$('microphoneDevice');
+  const showMic=()=>{$('homeMicrophone').textContent=micChoice.selectedOptions[0]?.textContent||'Системный по умолчанию';};
+  micChoice.addEventListener('change',showMic);
+  new MutationObserver(showMic).observe(micChoice,{childList:true});
+  showMic();
   let inventory=null,hardware=null,info={},audio=null,objectURL=null,voiceRequest=null,voiceGeneration=null,micStream=null,micContext=null,micTimer=null,micFrame=0,micEpoch=0;
   const card=$('simpleModelCard');
   if(card){
@@ -59,6 +73,7 @@
     $('manualModelControls').hidden=choice!=='manual';
     $('settingsFindModel').hidden=Boolean(current);
     $('simpleModelName').textContent=current?compact(current):inventory?.error?'Локальный AI недоступен':'Модель ещё не выбрана';
+    $('homeModel').textContent=$('simpleModelName').textContent;
     $('simpleModelVision').textContent=current?(current.capabilities?.includes('vision')?'Понимает изображения и снимки экрана.':'Принимает текст. Для снимков нужна модель, которая понимает изображения.'):'';
     const placements={GPU:'Используется видеокарта',CPU:'Используется процессор',hybrid:'Используются видеокарта и процессор',unloaded:'Модель загрузится при запросе',unknown:'Вычислительное устройство ещё не проверено'};
     $('simpleModelResources').textContent=current?placements[current.placement]||placements.unknown:
@@ -89,51 +104,28 @@
     $('settingsOpen').click();$('tab-capabilities').click();$('screenAccess')?.focus();
   }
   window.localmindOpenPermission=openAccess;
-  function showAccess(){
-    const container=$('simpleAccessCards');if(!container)return;
-    const screen=$('screenAccess'), focus=document.activeElement;
-    if(screen&&focus===screen)return;
-    container.replaceChildren();
-    for(const [kind,title,description,label] of [
-      ['apps','Приложения','LocalMind может открывать приложения и переключаться между окнами.','Выбрать приложения'],
-      ['files','Файлы','Поиск и чтение в выбранных папках. Открытие документа имеет отдельное разрешение.','Управлять папками и файлами'],
-      ['screen','Экран','Каждый снимок требует твоего выбора в системном окне.',null],
-      ['projects','Проекты','Каждый проект подключается отдельно. Доступ можно отозвать.','Подключённые проекты'],
-      ['devices','Умный дом',info.demo?'Включён режим пробных устройств.':(info.devices||[]).length?'Устройства подключены: '+info.devices.map(d=>d.name).join(', ')+'.':'Подключённых устройств пока нет.','Устройства и подключение'],
-    ]){
-      const block=document.createElement('section');block.className='access-setting';
-      const name=document.createElement('h4');name.textContent=title;
-      const text=document.createElement('p');text.className='mini';text.textContent=description;
-      block.append(name,text);
-      if(label){
-        const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;
-        button.onclick=()=>openAccess(kind);block.append(button);
-      }else{
-        const control=screen||document.createElement('input');control.type='checkbox';control.id='screenAccess';
-        control.checked=info.screen_enabled!==false;
-        const caption=document.createElement('label');caption.className='check';caption.append(control,' Разрешать запрашивать снимок экрана');
-        control.onchange=async()=>{
-          const wanted=control.checked;
-          control.disabled=true;
-          try{
-            const r=await fetch('/api/setup/preferences',{method:'POST',
-              headers:{...window.localmindSession.headers(),'Content-Type':'application/json'},body:JSON.stringify({screen_enabled:wanted})});
-            if(!r.ok)throw Error();
-            info.screen_enabled=wanted;
-            if(!wanted){
-              const frame=window.localmindAttachments?.currentFrame();
-              if(frame)window.localmindAttachments.removeFrame(frame.serverId);
-            }
-            await refresh();
-            text.textContent=wanted?'Каждый снимок требует твоего выбора в системном окне.':'Захват и использование снимков экрана отключены.';
-          }catch{control.checked=!wanted;text.textContent='Не удалось сохранить доступ к экрану. Повтори попытку.';}
-          finally{control.disabled=false;}
-        };
-        block.append(caption);
+  const screen=$('screenAccess'), screenStatus=$('screenAccessStatus');
+  screen.onchange=async()=>{
+    const wanted=screen.checked;
+    screen.disabled=true;
+    try{
+      const response=await fetch('/api/setup/preferences',{method:'POST',
+        headers:{...window.localmindSession.headers(),'Content-Type':'application/json'},
+        body:JSON.stringify({screen_enabled:wanted})});
+      if(!response.ok)throw Error();
+      if(!wanted){
+        const frame=window.localmindAttachments?.currentFrame();
+        if(frame)window.localmindAttachments.removeFrame(frame.serverId);
       }
-      container.append(block);
-    }
-  }
+      screenStatus.textContent=wanted?'Область экрана выбираешь ты.':'Анализ экрана отключён.';
+      await refresh();
+    }catch{screen.checked=!wanted;screenStatus.textContent='Доступ не сохранён. Повтори попытку.';}
+    finally{screen.disabled=false;}
+  };
+  $('homeApps').onclick=()=>openAccess('apps');
+  $('homeScreen').onclick=()=>$('tab-capabilities').click();
+  $('homeDevices').onclick=()=>openAccess('devices');
+  $('homeFiles').onclick=()=>{$('settingsDialog').close();$('libraryOpen').click();};
   $('libraryOpen')?.addEventListener('click',()=>{$('libraryDialog').showModal();window.closeSidebar?.();});
   for(const [id,kind] of [['libraryFiles','files'],['libraryProjects','projects']]){
     $(id)?.addEventListener('click',()=>{$('libraryDialog').close();openAccess(kind);});
@@ -141,7 +133,8 @@
   $('appearanceOpen')?.addEventListener('click',()=>$('tab-appearance').click());
   $('settingsHelp')?.addEventListener('click',()=>{$('settingsDialog').close();$('helpOpen').click();});
   window.addEventListener('localmind-product-info',e=>{
-    info=e.detail;showAccess();
+    info=e.detail;
+    if(!screen.disabled)screen.checked=info.screen_enabled!==false;
     const recognition=$('simpleRecognitionStatus');
     if(recognition)recognition.textContent=info.voice?.profiles?.some(row=>row.ready)?'Распознавание подготовлено. Проверь короткую запись перед началом.':'Распознавание ещё не готово. Подготовь голос или используй текст.';
     const voices=info.voice?.voices||[];
@@ -151,7 +144,6 @@
     }
   });
   if($('simpleAccessCards')){
-    showAccess();
     for(const id of ['openAccessSettings','manageCapabilities','devices','demoNote','sourceSettings','composeActions']){
       const node=$(id)?.closest(id==='composeActions'?'label':'[id]');
       if(node){node.classList.add('expert-only');advanced.append(node);}

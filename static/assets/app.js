@@ -495,10 +495,12 @@ async function loadApps(refreshCatalog=false, target=null) {
     if (!apps.length) $('appsList').textContent='Безопасные приложения не обнаружены. Доступны проверенные встроенные приложения.';
     for(const app of [...apps].sort((a,b)=>Number(b.id===target)-Number(a.id===target))) {
       const row=document.createElement('div');row.className='app-entry';
+      row.dataset.appName=app.name.toLocaleLowerCase();
+      row.dataset.appId=app.id;
       const title=document.createElement('strong');title.textContent=app.name;
       const path=document.createElement('small');path.className='expert-only';path.textContent=app.target;
       const permissions=document.createElement('div');permissions.className='app-permissions';
-      for(const [operation,text] of [['launch','Запуск'],['focus','Переключаться на окно'],['close','Безопасное закрытие']]){
+      for(const [operation,text] of [['launch','Разрешить открывать'],['focus','Разрешить переключение окна'],['close','Разрешить безопасное закрытие']]){
         const label=document.createElement('label');label.className='check';
         const check=document.createElement('input');check.type='checkbox';check.checked=Boolean(app.permissions?.[operation]??(operation==='launch'&&app.allowed));
         check.setAttribute('aria-label',text+': '+app.name);label.append(check,text);permissions.append(label);
@@ -513,10 +515,12 @@ async function loadApps(refreshCatalog=false, target=null) {
           }catch(error){check.checked=!check.checked;showError(error.message)}finally{check.disabled=false;$('rescan').disabled=false;}
         });
       }
-      const choose=document.createElement('button');choose.className='text-button';choose.textContent='Подставить точное название';
+      const choose=document.createElement('button');choose.className='text-button expert-only';choose.textContent='Подставить точное название';
       choose.addEventListener('click',()=>{$('message').value='Открой '+app.id;$('appsDialog').close();$('message').focus()});
       row.append(title,path,permissions,choose);$('appsList').append(row);
+      if(target===app.id)row.querySelector('input')?.focus();
     }
+    filterApps();
   } catch(error) {if(revision===appsRevision)$('appsList').textContent=error.message;} finally{if(revision===appsRevision)$('rescan').disabled=false;}
 }
 function stageTranscript(r) {
@@ -627,13 +631,18 @@ for(const b of document.querySelectorAll('[data-example]'))b.addEventListener('c
 for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>$(b.dataset.close).close());
 $('settingsOpen').addEventListener('click',()=>{$('settingsDialog').showModal();refresh();loadModels();loadLocalSources()});
 $('appsOpen').addEventListener('click',()=>openPermissionSection('all'));
+function filterApps(){
+  const query=$('appSearch').value.trim().toLocaleLowerCase();
+  for(const row of $('appsList').querySelectorAll('[data-app-name]'))row.hidden=!row.dataset.appName.includes(query);
+}
+$('appSearch').addEventListener('input',filterApps);
 function openPermissionSection(kind,target){
   const files=kind==='files', apps=kind==='apps';
   $('appsTitle').textContent=files?'Файлы и папки':apps?'Доступ к приложениям':'Приложения и доступ';
-  for(const id of ['appsList','rescan','appsIntro','appsFoot'])$(id).hidden=files;
+  for(const id of ['appsList','rescan','appsIntro','appsFoot','appSearch','appSearchLabel'])$(id).hidden=files;
   $('filePermissions').hidden=apps;
   $('appsDialog').showModal();
-  if(!files)void loadApps(false,target);
+  if(!files){$('appSearch').value='';void loadApps(false,target);}
   if(!apps)void loadFilePermissions();
 }
 window.localmindPermissionSection=openPermissionSection;
@@ -678,7 +687,7 @@ async function loadFilePermissions() {
     fileControls.replaceChildren();
     const label=document.createElement('label');label.className='check';
     const allow=document.createElement('input');allow.type='checkbox';allow.checked=data.folder.allowed;
-    const title=document.createElement('span');title.textContent='Разрешить поиск и чтение в Загрузках';label.append(allow,title);
+    const title=document.createElement('span');title.textContent='Разрешить искать в Загрузках и читать найденные документы';label.append(allow,title);
     const path=document.createElement('p');path.textContent=data.folder.path;
     allow.addEventListener('change',async()=>{allow.disabled=true;try{
       await checked(await fetch('/api/files/folder-permission',{method:'POST',headers:jsonHeaders(),body:JSON.stringify({allowed:allow.checked,fingerprint:data.folder.fingerprint})}));
