@@ -291,3 +291,5 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 }
 .top-right{min-width:0}
 #model{max-inline-size:min(28vw,11rem);text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+.top-left .breadcrumb,#connectionDetails,#connectionDetails #status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-right{justify-content:flex-end}
