@@ -22,7 +22,7 @@ for(const file of ['interface.js','home.js','access.js','product.js','downloads.
     for(let i=0;i<3;i++)d.querySelector('#setupNext').click();
     assert.equal(d.querySelectorAll('#setupDialog .model-card').length,2,'separate recognition and voice resources');
     assert.equal([...d.querySelectorAll('#setupDialog .model-card button')].filter(b=>b.textContent==='Подготовить распознавание').length,1);
-    assert.deepEqual([...d.querySelectorAll('.rail-nav>button')].map(b=>b.id),['chatNav','modelsOpen','devicesOpen','downloadsOpen','workspacesOpen']);
+    assert.deepEqual([...d.querySelectorAll('.rail-nav>button')].map(b=>b.id),['chatNav','libraryOpen','devicesOpen','settingsOpen']);
     assert.ok(!d.querySelector('.rail-nav #historyOpen'));
     assert.equal(d.querySelector('#skyPanel').hidden,true);
     assert.equal(d.querySelector('#imageAttach').hidden,true);
@@ -39,7 +39,9 @@ for(const file of ['interface.js','home.js','access.js','product.js','downloads.
     assert.equal(d.querySelector('#downloadsDialog').open,true);
     d.querySelector('#downloadsDialog').close();
     const tabs=[...d.querySelectorAll('[data-settings]')];
-    assert.deepEqual(tabs.map(b=>b.textContent),['Голос','AI','Оформление','Возможности и доступ','Дополнительно']);
+    assert.deepEqual(tabs.map(b=>b.textContent),['Ассистент','Голос','Доступ к компьютеру','Дополнительно','Оформление']);
+    assert.ok(d.querySelector('.settings-tabs #doctorOpen'));
+    assert.equal(d.querySelector('#tab-appearance').hidden,true);
     tabs[0].dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',cancelable:true}));
     assert.equal(d.querySelector('#settings-advanced').hidden,false);
     w.dispatchEvent(new w.CustomEvent('localmind-playback',{detail:{active:true}}));

@@ -325,13 +325,22 @@ async def local_boundary(request: Request, call_next):
 def home():
     return FileResponse(ROOT / 'static' / 'index.html')
 
+def _screen_enabled():
+    from .product_state import read
+    try:
+        return read()['preferences'].get('screen_enabled', True)
+    except (OSError, ValueError):
+        return False
+
+
 @app.get('/api/info')
 def info(x_localmind_key: Annotated[str | None, Header()] = None):
     authorize(x_localmind_key)
     voice = voice_status()
     from .vision import available as screen_available
     return {'name':'LocalMind', 'version':'1.0.0', 'demo':is_demo(), 'model':manager.active,
-            'server_instance':SERVER_INSTANCE, 'screen_capture': screen_available(),
+            'server_instance':SERVER_INSTANCE, 'screen_capture': _screen_enabled() and screen_available(),
+            'screen_enabled': _screen_enabled(),
             'devices':device_catalog(), 'voice_available':voice['stt_installed'], 'voice':voice}
 
 def _entry(data: ChatRequest):
@@ -372,7 +381,8 @@ def _entry(data: ChatRequest):
             from .vision import explicit_workspace, screen_intent, visual_reference
             from .intents import command_negated
 
-            active = conversation.active_visual_context
+            screen_enabled = _screen_enabled()
+            active = conversation.active_visual_context if screen_enabled else None
             active_image = conversation.attachments.get(active[0]) if active else None
             if active and (not active_image or active_image.expires_at <= time.time()):
                 conversation.active_visual_context = active = None
@@ -382,6 +392,8 @@ def _entry(data: ChatRequest):
             pending_mode = None
             attachment_ids = list(data.attachment_ids)
             if data.vision_request_id:
+                if not screen_enabled:
+                    raise AttachmentError('Анализ экрана отключён. Включи его в настройках доступа.')
                 bound = conversation.screen_request
                 if (bound is None or bound[:2] != (data.vision_request_id, data.text)
                         or bound[2] not in attachment_ids or bound[3]):
@@ -389,7 +401,7 @@ def _entry(data: ChatRequest):
                 conversation.screen_request = (*bound[:3], True)
                 visual_turn = True
             else:
-                pending_mode = screen_intent(data.text, has_frame=bool(active))
+                pending_mode = screen_intent(data.text, has_frame=bool(active)) if screen_enabled else None
                 if pending_mode == 'inspect' and visual_turn and not re.match(r'^\s*(?:посмотри|взгляни)\b', data.text, re.I):
                     pending_mode = None
                 if any(isinstance(conversation.attachments.get(key), ImageAttachment)
@@ -563,6 +575,8 @@ def vision_capture(data: ScreenCaptureRequest, request: Request,
     authorize(x_localmind_key)
     if not request.headers.get('origin') or request.headers.get('sec-fetch-site') not in (None, 'same-origin'):
         raise HTTPException(403, 'Запусти выбор снимка из локального интерфейса.')
+    if not _screen_enabled():
+        raise HTTPException(403, 'Захват экрана отключён в настройках доступа.')
     from dataclasses import replace
     from .vision import capture, CaptureError
     conversation = None
@@ -571,6 +585,8 @@ def vision_capture(data: ScreenCaptureRequest, request: Request,
         existing = conversations.acquire(data.conversation_id)
         conversations.release(existing)
         image = replace(capture(), ephemeral=True, expires_at=time.time() + 1800)
+        if not _screen_enabled():
+            raise HTTPException(403, 'Захват экрана отключён в настройках доступа.')
         conversation = conversations.acquire(data.conversation_id)
         for key, old in list(conversation.attachments.items()):
             if (getattr(old, 'ephemeral', False) and key != data.keep_attachment_id

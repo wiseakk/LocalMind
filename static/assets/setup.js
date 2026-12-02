@@ -227,6 +227,9 @@
         content.append(details);
       }
       if(ollama?.state!=='ready'&&!storage?.choice_required)content.append(button('Восстановить подключение',async()=>{try{await api('/runtime/retry',{});await load();}catch(e){showError(e);}}));
+      if(ollama?.state!=='ready')content.append(button('Проверить проблему',async()=>{
+        if(await pauseSetup())window.localmindDoctor?.open();
+      }));
       content.append(button('Обновить состояние',()=>load()));
       const catalog=button('Посмотреть доступные загрузки',async()=>{
         catalog.disabled=true;

@@ -24,7 +24,7 @@ test('model selection is explicit, identity is authoritative, catalog never star
     if(path==='/api/chat/stream')return route.fulfill({contentType:'application/x-ndjson',body:JSON.stringify({type:'final',data:{answer:'Привет',actual_model:'response:actual',engine:'ollama',action_results:[],metrics:{tokens_per_second:12},server_instance:'f'.repeat(32)}})+'\n'});
     return json({apps:[],sources:[],folder:{allowed:false},devices:[],jobs:[]});
   });
-  await page.goto('/');await expect(page.locator('#status')).toContainText('подключён');
+  await page.goto('/');await expect(page.locator('#status')).toContainText('Готов к работе');
   if(await page.locator('#sidebarToggle').isVisible())await page.locator('#sidebarToggle').click();
   await page.locator('#modelsOpen').click();await page.locator('#modelPreference').selectOption('manual');await expect(page.locator('#modelStatus')).toContainText('fixture:4b');
   expect(calls.filter(c=>c.path.includes('catalog')||c.path.includes('/hub/'))).toHaveLength(0);

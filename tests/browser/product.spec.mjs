@@ -237,7 +237,7 @@ test('Whisper and Silero have independent progress cancellation retry and explic
 
 test('cancelled stream retains submitted draft and sends one cancellation without a transport retry',async({page,baseURL})=>{
   const {mutations,chats}=await product(page,baseURL,{completed:true});
-  await page.goto('/');await expect(page.locator('#status')).toContainText('подключён');
+  await page.goto('/');await expect(page.locator('#status')).toContainText('Готов к работе');
   await page.locator('#message').fill('Сохранить незавершённый ввод');await page.locator('#send').click();
   await expect.poll(()=>mutations.filter(m=>m.path==='/api/chat/stream').length).toBe(1);
   expect([...chats.values()][0].draft).toBe('Сохранить незавершённый ввод');

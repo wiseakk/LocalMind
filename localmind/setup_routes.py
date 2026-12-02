@@ -118,6 +118,7 @@ class PreferencesRequest(BaseModel):
     voice_volume: int | None = Field(default=None, ge=0, le=100)
     voice_rate: Literal[0.8, 1.0, 1.2] | None = None
     speak: bool | None = None
+    screen_enabled: bool | None = None
 
 
 @router.get('/preferences')

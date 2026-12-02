@@ -7,14 +7,15 @@
     for(const item of tabs){const active=item===tab;item.setAttribute('aria-selected',String(active));item.tabIndex=active?0:-1;byId('settings-'+item.dataset.settings).hidden=!active;}
     if(focus)tab.focus();
   }
-  tabs.forEach((tab,index)=>{
+  tabs.forEach(tab=>{
     tab.addEventListener('click',()=>select(tab));
     tab.addEventListener('keydown',e=>{
-      let n=index;
-      if(e.key==='ArrowRight'||e.key==='ArrowDown')n=(index+1)%tabs.length;
-      else if(e.key==='ArrowLeft'||e.key==='ArrowUp')n=(index+tabs.length-1)%tabs.length;
-      else if(e.key==='Home')n=0;else if(e.key==='End')n=tabs.length-1;else return;
-      e.preventDefault();select(tabs[n],true);
+      const visible=tabs.filter(item=>!item.hidden);
+      let n=visible.indexOf(tab);
+      if(e.key==='ArrowRight'||e.key==='ArrowDown')n=(n+1)%visible.length;
+      else if(e.key==='ArrowLeft'||e.key==='ArrowUp')n=(n+visible.length-1)%visible.length;
+      else if(e.key==='Home')n=0;else if(e.key==='End')n=visible.length-1;else return;
+      e.preventDefault();select(visible[n],true);
     });
   });
   byId('manageCapabilities').addEventListener('click',()=>{byId('settingsDialog').close();byId('appsOpen').click();});

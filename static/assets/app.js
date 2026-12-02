@@ -225,7 +225,10 @@ function renderStatus(el, value) {
     }
     if(result.execution_status==='permission_required') {
       const permission=document.createElement('button');permission.className='text-button';permission.textContent='Проверить разрешения';
-      permission.addEventListener('click',()=>{ $('settingsOpen').click(); $('tab-capabilities').click(); });chip.append(permission);
+      permission.addEventListener('click',()=>{
+        const kind=fileTool?'files':result.action?.startsWith('apps.')?'apps':result.action?.startsWith('devices.')?'devices':'screen';
+        window.localmindOpenPermission?.(kind,result.resolved_target||result.requested_target);
+      });chip.append(permission);
     }
     renderFileConfirmation(chip,result,value);
     const choices=document.createElement('div');choices.className='window-choices';choices.setAttribute('role','group');choices.setAttribute('aria-label','Выбор конкретного окна');
@@ -415,8 +418,8 @@ async function refresh() {
     if(!historyLoaded)await loadConversations();
     window.localmindScene?.observeInfo(info);
     window.dispatchEvent(new CustomEvent('localmind-product-info',{detail:info}));
-    $('status').textContent='Сервер подключён'; $('connectionDot').classList.add('online'); $('model').textContent=window.localmindModels?.lastModel || 'Модель ещё не использовалась';
-    $('mode').textContent=info.demo?'DEMO':'REAL · HA';
+    $('status').textContent='Готов к работе'; $('connectionDot').classList.add('online'); $('model').textContent=window.localmindModels?.lastModel || 'Модель ещё не использовалась';
+    $('mode').textContent=info.demo?'Демо':''; $('mode').hidden=!info.demo;
     $('mode').classList.toggle('real',!info.demo);
     $('lampSuggestionCaption').textContent=info.demo?'Настольная лампа · DEMO / симуляция':'Настольная лампа · реальное устройство HA';
     $('demoNote').textContent=info.demo?'Симуляция — физические устройства не переключаются.':'REAL — запросы к разрешённым устройствам Home Assistant.';
@@ -468,7 +471,7 @@ const speech = new LocalMindSpeech({
 });
 function stopSpeech() {speech.cancel();$('pauseAudio').setAttribute('aria-pressed','false');window.localmindIcon?.($('pauseAudio'),'pause');}
 function playSpeech(text) {speech.start();speech.feed(text,true);}
-async function loadApps(refreshCatalog=false) {
+async function loadApps(refreshCatalog=false, target=null) {
   const revision=++appsRevision;
   $('appsList').textContent='Проверяем установленные приложения…'; $('rescan').disabled=true;
   try {
@@ -478,12 +481,12 @@ async function loadApps(refreshCatalog=false) {
     const apps=data.apps; $('appsCount').textContent=apps.length; $('appsList').replaceChildren();
     window.localmindScene?.observeApps(apps);
     if (!apps.length) $('appsList').textContent='Безопасные приложения не обнаружены. Доступны проверенные встроенные приложения.';
-    for(const app of apps) {
+    for(const app of [...apps].sort((a,b)=>Number(b.id===target)-Number(a.id===target))) {
       const row=document.createElement('div');row.className='app-entry';
       const title=document.createElement('strong');title.textContent=app.name;
-      const path=document.createElement('small');path.textContent=app.target;
+      const path=document.createElement('small');path.className='expert-only';path.textContent=app.target;
       const permissions=document.createElement('div');permissions.className='app-permissions';
-      for(const [operation,text] of [['launch','Запуск'],['focus','Фокус окна'],['close','Безопасное закрытие']]){
+      for(const [operation,text] of [['launch','Запуск'],['focus','Переключаться на окно'],['close','Безопасное закрытие']]){
         const label=document.createElement('label');label.className='check';
         const check=document.createElement('input');check.type='checkbox';check.checked=Boolean(app.permissions?.[operation]??(operation==='launch'&&app.allowed));
         check.setAttribute('aria-label',text+': '+app.name);label.append(check,text);permissions.append(label);
@@ -611,7 +614,17 @@ $('message').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.
 for(const b of document.querySelectorAll('[data-example]'))b.addEventListener('click',()=>sendText(b.dataset.example));
 for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>$(b.dataset.close).close());
 $('settingsOpen').addEventListener('click',()=>{$('settingsDialog').showModal();refresh();loadModels();loadLocalSources()});
-$('appsOpen').addEventListener('click',()=>{$('appsDialog').showModal();loadApps();loadFilePermissions()});
+$('appsOpen').addEventListener('click',()=>openPermissionSection('all'));
+function openPermissionSection(kind,target){
+  const files=kind==='files', apps=kind==='apps';
+  $('appsTitle').textContent=files?'Файлы и папки':apps?'Доступ к приложениям':'Приложения и доступ';
+  for(const id of ['appsList','rescan','appsIntro','appsFoot'])$(id).hidden=files;
+  $('filePermissions').hidden=apps;
+  $('appsDialog').showModal();
+  if(!files)void loadApps(false,target);
+  if(!apps)void loadFilePermissions();
+}
+window.localmindPermissionSection=openPermissionSection;
 $('rescan').addEventListener('click',()=>loadApps(true));
 $('key').addEventListener('change',()=>{refresh();loadApps();});
 $('speak').addEventListener('change',()=>{if(!$('speak').checked)stopSpeech()});
@@ -659,7 +672,9 @@ async function loadFilePermissions() {
       await checked(await fetch('/api/files/folder-permission',{method:'POST',headers:jsonHeaders(),body:JSON.stringify({allowed:allow.checked,fingerprint:data.folder.fingerprint})}));
       await loadFilePermissions();
     }catch(e){showError(e.message);allow.checked=!allow.checked}finally{allow.disabled=false}});
-    fileControls.append(label,path);
+    const additional=document.createElement('button');additional.type='button';additional.className='secondary';additional.textContent='Другие папки и действия с файлами';
+    additional.onclick=()=>{$('appsDialog').close();$('capabilitiesOpen').click();};
+    fileControls.append(label,path,additional);
     if(data.selected) {
       const selected=data.selected;
       const detail=document.createElement('p');detail.textContent=`${selected.filename} · изменён ${selected.modified_at} · ${selected.path}`;

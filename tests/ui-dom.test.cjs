@@ -699,7 +699,7 @@ function makeCanvasDom(){
   await run('settings tabs follow keyboard selection; motion modes configure JavaScript state',async()=>{
     const dom=makeDom(),w=dom.window,d=w.document;
     try{
-      const tabs=[...d.querySelectorAll('[data-settings]')];tabs[0].dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',cancelable:true}));
+      const tabs=[...d.querySelectorAll('[data-settings]:not([hidden])')];tabs[0].dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',cancelable:true}));
       assert.equal(tabs.at(-1).getAttribute('aria-selected'),'true');assert.equal(d.querySelector('#settings-advanced').hidden,false);assert.equal(d.querySelector('#settings-model').hidden,true);
       tabs.at(-1).dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',cancelable:true}));assert.equal(tabs[0].getAttribute('aria-selected'),'true');
       d.querySelector('#reduceMotion').click();d.querySelector('#lowPerformance').click();

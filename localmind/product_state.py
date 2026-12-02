@@ -36,7 +36,7 @@ def update(section, values):
     allowed = {
         'onboarding': {'completed', 'flow', 'step', 'profile', 'skip_asr', 'skip_tts'},
         'tour': {'completed', 'skipped'},
-        'preferences': {'theme', 'reduce_motion', 'low_performance', 'voice_profile', 'tts_voice', 'speak', 'response_length', 'expert_mode', 'voice_volume', 'voice_rate'},
+        'preferences': {'theme', 'reduce_motion', 'low_performance', 'voice_profile', 'tts_voice', 'speak', 'response_length', 'expert_mode', 'voice_volume', 'voice_rate', 'screen_enabled'},
     }
     if section not in allowed or set(values) - allowed[section]:
         raise ValueError('Неизвестная настройка.')

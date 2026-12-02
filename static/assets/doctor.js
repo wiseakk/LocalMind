@@ -3,10 +3,13 @@
   const $=id=>document.getElementById(id);
   const dialog=$('doctorDialog'), run=$('doctorRun'), status=$('doctorProgress'), results=$('doctorResults');
   const labels={working:'Работает',setup:'Требует настройки',error:'Ошибка',unverified:'Не проверено'};
-  $('doctorOpen').onclick=()=>{
-    $('settingsDialog').close();
-    dialog.showModal();
+  const show=()=>{
+    for(const id of ['settingsDialog','setupDialog'])$(id)?.close();
+    if(!dialog.open)dialog.showModal();
   };
+  $('doctorOpen').onclick=show;
+  $('connectionDetails').onclick=show;
+  window.localmindDoctor={open:show};
   function repair(tab) {
     dialog.close();
     $('settingsOpen').click();

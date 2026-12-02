@@ -93,7 +93,7 @@ test('valid raster decodes to Canvas and malformed raster never becomes ready',a
   // This is live upload integration: /api/info and /api/conversations must
   // describe the same server. Deterministic mocked lifecycle coverage is above.
   await page.unroute('**/api/info');
-  await page.goto('/');await expect(page.locator('#status')).toHaveText('Сервер подключён');
+  await page.goto('/');await expect(page.locator('#status')).toHaveText('Готов к работе');
   const png=await page.evaluate(()=>{
     const c=document.createElement('canvas');c.width=900;c.height=700;const x=c.getContext('2d');
     x.fillStyle='white';x.fillRect(0,0,900,700);x.fillStyle='red';x.beginPath();x.moveTo(450,80);x.lineTo(160,500);x.lineTo(740,500);x.fill();
@@ -167,7 +167,7 @@ test('optional real Ollama generation performance trace',async({page,context},te
   test.skip(process.env.LOCALMIND_REAL_GENERATION!=='1','Requires explicitly provisioned local Ollama; no model downloads.');
   test.setTimeout(180000);
   await page.unroute('**/api/info');await page.goto('/');
-  await expect(page.locator('#status')).toHaveText('Сервер подключён');
+  await expect(page.locator('#status')).toHaveText('Готов к работе');
   const cdp=await context.newCDPSession(page);
   await cdp.send('Tracing.start',{categories:'devtools.timeline,blink.user_timing',transferMode:'ReturnAsStream'});
   await page.locator('#message').fill('Объясни за три предложения, как работает радуга.');await page.locator('#send').click();

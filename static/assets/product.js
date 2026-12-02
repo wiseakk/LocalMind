@@ -80,24 +80,65 @@
     });
     $('settingsFindModel').addEventListener('click',()=>{ $('settingsDialog').close();window.localmindSetup?.open('ai'); });
   }
+  function openAccess(kind, target){
+    $('settingsDialog').close();
+    if(kind==='apps'||kind==='files'){window.localmindPermissionSection?.(kind,target);return;}
+    if(kind==='projects'){$('workspacesOpen').click();return;}
+    if(kind==='devices'){$('devicesOpen').click();return;}
+    $('settingsOpen').click();$('tab-capabilities').click();$('screenAccess')?.focus();
+  }
+  window.localmindOpenPermission=openAccess;
   function showAccess(){
     const container=$('simpleAccessCards');if(!container)return;
+    const screen=$('screenAccess'), focus=document.activeElement;
+    if(screen&&focus===screen)return;
     container.replaceChildren();
-    const open=id=>{$('settingsDialog').close();$(id)?.click();};
-    for(const [title,description,label,action] of [
-      ['Приложения','Запуск и переключение только выбранных приложений.','Управлять доступом',()=>open('manageCapabilities')],
-      ['Файлы','Поиск и чтение в разрешённых папках.','Проверить разрешённые папки',()=>open('capabilitiesOpen')],
-      ['Экран',info.screen_capture?'Каждый снимок требует отдельного подтверждения.':'Подключение экрана не обнаружено. Можно прикрепить изображение.','Как выбрать снимок',()=>{$('settingsDialog').close();$('composerState').textContent='Нажми «Анализ экрана», если кнопка доступна, или прикрепи изображение.';}],
-      ['Проекты','Поиск по папкам, которые ты отдельно подключил.','Настроить и отозвать доступ',()=>open('workspacesOpen')],
-      ['Устройства',info.demo?'Включён демонстрационный режим.':'Действия доступны для подключённых устройств.','Открыть устройства',()=>open('devicesOpen')],
+    for(const [kind,title,description,label] of [
+      ['apps','Приложения','LocalMind может открывать приложения и переключаться между окнами.','Выбрать приложения'],
+      ['files','Файлы','Поиск и чтение в выбранных папках. Открытие документа имеет отдельное разрешение.','Управлять папками и файлами'],
+      ['screen','Экран','Каждый снимок требует твоего выбора в системном окне.',null],
+      ['projects','Проекты','Каждый проект подключается отдельно. Доступ можно отозвать.','Подключённые проекты'],
+      ['devices','Умный дом',info.demo?'Включён режим пробных устройств.':(info.devices||[]).length?'Устройства подключены: '+info.devices.map(d=>d.name).join(', ')+'.':'Подключённых устройств пока нет.','Устройства и подключение'],
     ]){
-      const block=document.createElement('section');block.className='notice';
-      const name=document.createElement('strong');name.textContent=title;
+      const block=document.createElement('section');block.className='access-setting';
+      const name=document.createElement('h4');name.textContent=title;
       const text=document.createElement('p');text.className='mini';text.textContent=description;
-      const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;
-      button.onclick=action;block.append(name,text,button);container.append(block);
+      block.append(name,text);
+      if(label){
+        const button=document.createElement('button');button.type='button';button.className='secondary';button.textContent=label;
+        button.onclick=()=>openAccess(kind);block.append(button);
+      }else{
+        const control=screen||document.createElement('input');control.type='checkbox';control.id='screenAccess';
+        control.checked=info.screen_enabled!==false;
+        const caption=document.createElement('label');caption.className='check';caption.append(control,' Разрешать запрашивать снимок экрана');
+        control.onchange=async()=>{
+          const wanted=control.checked;
+          control.disabled=true;
+          try{
+            const r=await fetch('/api/setup/preferences',{method:'POST',
+              headers:{...window.localmindSession.headers(),'Content-Type':'application/json'},body:JSON.stringify({screen_enabled:wanted})});
+            if(!r.ok)throw Error();
+            info.screen_enabled=wanted;
+            if(!wanted){
+              const frame=window.localmindAttachments?.currentFrame();
+              if(frame)window.localmindAttachments.removeFrame(frame.serverId);
+            }
+            await refresh();
+            text.textContent=wanted?'Каждый снимок требует твоего выбора в системном окне.':'Захват и использование снимков экрана отключены.';
+          }catch{control.checked=!wanted;text.textContent='Не удалось сохранить доступ к экрану. Повтори попытку.';}
+          finally{control.disabled=false;}
+        };
+        block.append(caption);
+      }
+      container.append(block);
     }
   }
+  $('libraryOpen')?.addEventListener('click',()=>{$('libraryDialog').showModal();window.closeSidebar?.();});
+  for(const [id,kind] of [['libraryFiles','files'],['libraryProjects','projects']]){
+    $(id)?.addEventListener('click',()=>{$('libraryDialog').close();openAccess(kind);});
+  }
+  $('appearanceOpen')?.addEventListener('click',()=>$('tab-appearance').click());
+  $('settingsHelp')?.addEventListener('click',()=>{$('settingsDialog').close();$('helpOpen').click();});
   window.addEventListener('localmind-product-info',e=>{
     info=e.detail;showAccess();
     const recognition=$('simpleRecognitionStatus');

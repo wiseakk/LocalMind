@@ -2333,3 +2333,22 @@ button:disabled{opacity:.65}
   #settingsDialog .settings-tabs button{padding:6px 8px;max-width:100%;text-align:left}
   #settingsDialog .settings-panel{min-width:0;padding:12px 0 0}
 }
+
+.vision-frame{display:block;margin-block-start:.75rem;border-radius:.75rem}
+.conversation-menu{position:relative;font-size:.75rem}
+.conversation-menu>summary{cursor:pointer;padding:.25rem}
+.conversation-menu[open]{z-index:2}
+.conversation-menu[open]>.text-button{display:block}
+#libraryDialog,#exportDialog{width:min(500px,calc(100vw - 28px))}
+.library-actions{display:grid;gap:.75rem}
+#exportForm{display:grid;gap:.75rem}
+#settingsDialog .settings-tabs #doctorOpen{width:100%;margin:0;text-align:left;white-space:normal}
+#simpleAccessCards{display:block}
+.access-setting{padding:1rem 0;border-bottom:1px solid var(--line)}
+.access-setting>h4{margin:0}
+.access-setting>p{margin:.4rem 0 .65rem}
+.access-setting button{margin:0}
+#connectionDetails{white-space:nowrap;display:inline-flex;align-items:center;gap:.45rem}
+.chat-downloads{display:inline-flex;align-items:center;gap:.35rem}
+.chat-downloads svg{width:1rem;height:1rem}
+@media(max-width:760px){#connectionDetails #status,.chat-downloads .rail-label{display:none}}
