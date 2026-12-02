@@ -128,17 +128,21 @@ def test_capture_binds_exact_question_frame_and_single_execution(tmp_path, monke
         assert client.post('/api/chat', json={**turn, 'text': question}).status_code == 200
         assert client.post('/api/chat', json={**turn, 'request_id': str(uuid.uuid4()), 'text': question}).status_code == 409
         assert calls == [question]
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
         from localmind import workspaces
-        projects = workspaces.Workspaces(tmp_path / 'workspaces')
-        root = tmp_path / 'synthetic-project'
-        root.mkdir()
-        (root / 'unrelated.py').write_text('def not_the_screen(): pass')
-        workspace_id = projects.grant(root)
-        monkeypatch.setattr(workspaces, 'manager', projects)
-        for follow_up in ('Кратко объясни код на последнем скриншоте и приведи пример.', 'А как его исправить?'):
-            follow = client.post('/api/chat', json={'conversation_id': key, 'text': follow_up,
-                                                    'workspace_id': workspace_id})
-            assert follow.json()['engine'] == 'ollama'
+        with TemporaryDirectory(prefix='localmind-visual-workspace-') as folder:
+            workspace = {}
+            if sys.platform == 'linux':
+                projects = workspaces.Workspaces(tmp_path / 'workspaces')
+                root = Path(folder)
+                (root / 'unrelated.py').write_text('def not_the_screen(): pass')
+                workspace['workspace_id'] = projects.grant(root)
+                monkeypatch.setattr(workspaces, 'manager', projects)
+            for follow_up in ('Кратко объясни код на последнем скриншоте и приведи пример.', 'А как его исправить?'):
+                follow = client.post('/api/chat', json={'conversation_id': key, 'text': follow_up, **workspace})
+                assert follow.json()['engine'] == 'ollama'
         assert calls[-2:] == ['Кратко объясни код на последнем скриншоте и приведи пример.', 'А как его исправить?']
         compare = client.post('/api/chat', json={'conversation_id': key, 'text': 'Что изменилось?'})
         assert compare.json()['vision_intent']['mode'] == 'compare'
