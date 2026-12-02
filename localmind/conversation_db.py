@@ -10,7 +10,7 @@ import sqlite3
 from . import paths
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class ConversationDatabase:
@@ -36,7 +36,7 @@ class ConversationDatabase:
             version = connection.execute('PRAGMA user_version').fetchone()[0]
             if version > SCHEMA_VERSION:
                 raise ValueError('История создана более новой версией LocalMind. Обновите приложение.')
-            connection.execute('BEGIN IMMEDIATE' if write or version == 0 else 'BEGIN')
+            connection.execute('BEGIN IMMEDIATE' if write or version < SCHEMA_VERSION else 'BEGIN')
             # Another process may have initialized the schema while BEGIN
             # waited for its writer. Inspect again under the transaction lock.
             version = connection.execute('PRAGMA user_version').fetchone()[0]
@@ -58,6 +58,10 @@ class ConversationDatabase:
                 connection.execute('''CREATE TABLE imports (
                     digest TEXT PRIMARY KEY, conversation_ids TEXT NOT NULL,
                     payload_hash TEXT NOT NULL)''')
+            if version < 2:
+                connection.execute('''CREATE TABLE IF NOT EXISTS message_metadata (
+                    message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+                    data TEXT NOT NULL)''')
                 connection.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
             yield connection
             connection.commit()

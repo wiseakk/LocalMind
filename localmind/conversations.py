@@ -38,6 +38,7 @@ class Conversation:
     focus: str | None = None
     file_results: tuple[str, ...] = ()
     screen_history: list = field(default_factory=list)
+    live_export: list = field(default_factory=list)
     screen_request: tuple | None = None
     active_visual_context: tuple[str, str] | None = None
     workspace_anchor: tuple | None = None
@@ -56,6 +57,17 @@ class Conversation:
 
     def remember(self, text, final, reference=None, *, private=False):
         if private:
+            from .conversation_export import metadata
+            now = datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+            export_info = metadata(final)
+            self.live_export.extend([
+                dict(id=secrets.token_hex(16), role='user', content=text, created_at=now,
+                     metadata={'attachments': export_info['attachments']}),
+                dict(id=secrets.token_hex(16), role='assistant', content=final.get('answer', ''),
+                     created_at=now, metadata=export_info),
+            ])
+            self.live_export[:] = self.live_export[-80:]
+            final['message_ids'] = {row['role']: row['id'] for row in self.live_export[-2:]}
             self.screen_history.extend(({'role': 'user', 'content': text[:2000]},
                                         {'role': 'assistant', 'content': final.get('answer', '')[:2600]}))
             self.screen_history[:] = self.screen_history[-6:]
@@ -184,6 +196,7 @@ class ConversationStore:
         conversation._saved_state = state
 
     def _append_turn(self, conversation, text, final):
+        from .conversation_export import metadata
         answer = final.get('answer', '')
         if not isinstance(text, str) or not isinstance(answer, str):
             raise ConversationError('Текст ответа не удалось сохранить.')
@@ -207,6 +220,11 @@ class ConversationStore:
                 message_ids[role] = secrets.token_hex(16)
                 db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?)',
                            (message_ids[role], conversation.id, sequence + offset, role, content, now))
+            export_info = metadata(final)
+            db.executemany('INSERT INTO message_metadata VALUES (?,?)', [
+                (message_ids['user'], json.dumps({'attachments': export_info['attachments']}, ensure_ascii=False)),
+                (message_ids['assistant'], json.dumps(export_info, ensure_ascii=False)),
+            ])
             db.execute('UPDATE conversations SET title=?,updated_at=?,topic=?,draft=?,context=?,attachments=? WHERE id=?',
                        (title, now, topic, data['draft'], json.dumps(data['context'], ensure_ascii=False),
                         json.dumps(data['attachments'], ensure_ascii=False), conversation.id))
@@ -319,6 +337,7 @@ class ConversationStore:
             conversation.references.clear()
             conversation.file_results = ()
             conversation.screen_history.clear()
+            conversation.live_export.clear()
             conversation.active_visual_context = None
             conversation.screen_request = None
             conversation.workspace_anchor = None
@@ -337,6 +356,38 @@ class ConversationStore:
             return [dict(row) for row in db.execute('''SELECT c.id AS conversation_id,c.title,c.created_at,c.updated_at,
                 (SELECT COUNT(*) FROM messages m WHERE m.conversation_id=c.id) AS message_count
                 FROM conversations c ORDER BY c.updated_at IS NULL,c.updated_at DESC,c.rowid DESC''')]
+
+    def export_snapshot(self, key, *, include_session=False):
+        conversation = self.acquire(key)
+        try:
+            with self._lock, self._transaction() as db:
+                records = db.execute(
+                    'SELECT m.id,m.role,m.content,m.created_at,d.data FROM messages m '
+                    'LEFT JOIN message_metadata d ON d.message_id=m.id WHERE m.conversation_id=? ORDER BY m.sequence',
+                    (key,))
+                rows = []
+                size = 0
+                for record in records:
+                    row = dict(record)
+                    size += len(row['content'].encode()) + len(row['data'] or '')
+                    if size > 16 * 1024 * 1024:
+                        raise ConversationError('Беседа слишком большая для экспорта одним архивом.')
+                    row['metadata'] = json.loads(row.pop('data') or '{}')
+                    rows.append(row)
+            if include_session:
+                rows.extend(dict(row) for row in conversation.live_export)
+                rows.sort(key=lambda row: row['created_at'] or '')
+            from time import time
+            available = {doc.id: doc for doc in conversation.attachments.values()
+                         if not getattr(doc, 'ephemeral', False)
+                         or (include_session and doc.expires_at > time()
+                             and conversation.active_visual_context
+                             and conversation.active_visual_context[0] == doc.id)}
+            return dict(version=1, title=conversation.title, conversation_id=key, messages=rows,
+                        attachments=[], available=available, session_included=include_session,
+                        limitations=['Earlier diagnostics and discarded image bytes cannot be reconstructed.'])
+        finally:
+            self.release(conversation)
 
     def read(self, key):
         conversation = self.acquire(key)

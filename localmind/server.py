@@ -514,6 +514,26 @@ def conversation_status(conversation_id: str, x_localmind_key: Annotated[str | N
         raise HTTPException(409, str(exc)) from exc
 
 
+class ConversationExportRequest(BaseModel):
+    model_config = {'extra': 'forbid'}
+    format: Literal['md', 'txt', 'json', 'zip']
+    include_diagnostics: bool = False
+    include_images: bool = False
+    include_session: bool = False
+
+
+@app.post('/api/conversations/{conversation_id}/export')
+def export_conversation(conversation_id: str, data: ConversationExportRequest):
+    from .conversation_export import encode, MIME_TYPES
+    try:
+        snapshot = conversations.export_snapshot(conversation_id, include_session=data.include_session)
+        payload = encode(snapshot, data.format, data.include_diagnostics, data.include_images)
+    except ValueError as exc:
+        raise HTTPException(409, 'Экспорт недоступен. Проверьте историю или попробуйте текстовый формат.') from exc
+    return Response(payload, media_type=MIME_TYPES[data.format],
+                    headers={'Content-Disposition': f'attachment; filename="localmind-conversation.{data.format}"'})
+
+
 @app.post('/api/attachments')
 def upload_attachment(file: Annotated[UploadFile, File()], conversation_id: Annotated[str, Form()],
                       server_instance: Annotated[str, Form()],

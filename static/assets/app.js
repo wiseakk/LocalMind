@@ -915,7 +915,11 @@ function renderHistory(){
     rename.addEventListener('click',()=>{if(!canSwitch())return;renaming=item;$('renameInput').value=item.title;$('renameDialog').showModal();$('renameInput').focus();});
     const remove=document.createElement('button');remove.type='button';remove.className='text-button';remove.textContent='Удалить';remove.setAttribute('aria-label','Удалить '+item.title);
     remove.addEventListener('click',()=>deleteConversation(item));
-    row.append(choose,rename,remove);list.append(row);
+    const menu=document.createElement('details');menu.className='conversation-menu';
+    const more=document.createElement('summary');more.textContent='Ещё';more.setAttribute('aria-label','Меню разговора '+item.title);
+    const exportButton=document.createElement('button');exportButton.type='button';exportButton.className='text-button';exportButton.textContent='Экспортировать';
+    exportButton.onclick=()=>openExport(item);
+    menu.append(more,exportButton);row.append(choose,rename,remove,menu);list.append(row);
   }
 }
 async function deleteConversation(item){
@@ -947,6 +951,41 @@ $('message').addEventListener('input',()=>{
 $('message').addEventListener('change',()=>saveConversation().catch(()=>{}));
 $('historyOpen')?.addEventListener('click',()=>{renderHistory();$('historyDialog')?.showModal();});
 $('historyNew')?.addEventListener('click',()=>newConversation());$('newChat').addEventListener('click',()=>newConversation());
+let exportItem=null;
+function openExport(item){
+  if(!canSwitch())return;
+  exportItem=item;
+  $('exportForm').reset();
+  $('exportImages').disabled=false;
+  $('exportStatus').textContent='';
+  $('exportDialog').showModal();
+}
+$('exportFormat').addEventListener('change',()=>{
+  $('exportImages').disabled=$('exportFormat').value!=='zip';
+});
+$('exportForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const item=exportItem;
+  if(!item||$('exportSubmit').disabled)return;
+  $('exportSubmit').disabled=true;
+  const format=$('exportFormat').value;
+  try{
+    if(item===currentConversation)await saveConversation();
+    if(!item.serverId)throw Error('Сначала отправь сообщение в этом разговоре.');
+    const response=await checked(await fetch('/api/conversations/'+encodeURIComponent(item.serverId)+'/export',
+      {method:'POST',headers:jsonHeaders(),body:JSON.stringify({format,
+        include_diagnostics:$('exportDiagnostics').checked,
+        include_images:format==='zip'&&$('exportImages').checked,
+        include_session:$('exportSession').checked})}));
+    const url=URL.createObjectURL(await response.blob());
+    const link=document.createElement('a');link.href=url;link.download='localmind-conversation.'+format;
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    $('exportStatus').textContent='Экспорт подготовлен. Подтверди сохранение в окне приложения или браузере.';
+  }catch(error){$('exportStatus').textContent=error.message;}
+  finally{$('exportSubmit').disabled=false;}
+});
+
 $('renameForm').addEventListener('submit',async event=>{
   event.preventDefault();const title=$('renameInput').value.trim();const item=renaming;
   if(!item||!title||!canSwitch())return;

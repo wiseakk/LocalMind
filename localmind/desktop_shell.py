@@ -1,9 +1,11 @@
 """Native Windows frame around the existing local UI. No JavaScript OS bridge."""
 import os
+import re
+from pathlib import Path
 
 from PySide6.QtCore import QTimer, Qt, QUrl
 from PySide6.QtGui import QAction, QColor, QIcon, QPalette
-from PySide6.QtWidgets import (QApplication, QLabel, QMainWindow, QMenu, QMessageBox,
+from PySide6.QtWidgets import (QApplication, QFileDialog, QLabel, QMainWindow, QMenu, QMessageBox,
                                QPushButton, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -51,7 +53,7 @@ class DesktopWindow(QMainWindow):
         self.profile = QWebEngineProfile('LocalMind', self)
         self.profile.setPersistentStoragePath(str(ordinary_tree(DATA_ROOT / 'webprofile')))
         self.profile.setCachePath(str(ordinary_tree(DATA_ROOT / 'webcache')))
-        self.profile.downloadRequested.connect(lambda download: download.cancel())
+        self.profile.downloadRequested.connect(self.save_conversation_export)
         self.page = LocalPage(self.profile, self.view, port)
         self.view.setPage(self.page)
         for attribute in ('LocalContentCanAccessRemoteUrls', 'LocalContentCanAccessFileUrls',
@@ -110,6 +112,22 @@ class DesktopWindow(QMainWindow):
         if self.saved.get('maximized'):
             self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
         QApplication.instance().screenRemoved.connect(lambda *_: self.fit_to_screens())
+
+    def save_conversation_export(self, download):
+        name = download.suggestedFileName()
+        origin = f'blob:http://127.0.0.1:{self.page.port}/'
+        if (download.page() is not self.page or not download.url().toString().startswith(origin)
+                or re.fullmatch(r'localmind-conversation\.(?:md|txt|json|zip)', name) is None):
+            download.cancel()
+            return
+        selected, _ = QFileDialog.getSaveFileName(self, 'Сохранить разговор', name)
+        if not selected:
+            download.cancel()
+            return
+        target = Path(selected)
+        download.setDownloadDirectory(str(target.parent))
+        download.setDownloadFileName(target.name)
+        download.accept()
 
     def fit_to_screens(self, rect=None, *, initial=False):
         if rect is None and not initial:
