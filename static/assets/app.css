@@ -2357,3 +2357,6 @@ button:disabled{opacity:.65}
 #downloadsList article{padding:.9rem 1rem;margin:.75rem 0}
 #downloadsList article>h3,.installed-model h4{margin:0 0 .4rem}
 #downloadsList article[data-status="failed"]{border-inline-start:3px solid #bc654e}
+.approved-folders{list-style:none;padding:0;display:grid;gap:.45rem}
+.approved-folders li{border-inline-start:2px solid var(--line);padding:.35rem .7rem;overflow-wrap:anywhere}
+.approved-folders p{margin:.25rem 0 0}

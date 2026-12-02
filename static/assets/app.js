@@ -685,7 +685,22 @@ async function loadFilePermissions() {
     }catch(e){showError(e.message);allow.checked=!allow.checked}finally{allow.disabled=false}});
     const additional=document.createElement('button');additional.type='button';additional.className='secondary';additional.textContent='Другие папки и действия с файлами';
     additional.onclick=()=>{$('appsDialog').close();$('capabilitiesOpen').click();};
-    fileControls.append(label,path,additional);
+    fileControls.append(label,path);
+    if(data.personal_mode?.roots?.length){
+      const caption=document.createElement('h3');caption.textContent='Выбранные папки';
+      const roots=document.createElement('ul');roots.className='approved-folders';
+      const operations={search:'поиск',read:'чтение',open:'открытие с отдельной проверкой'};
+      for(const folder of data.personal_mode.roots){
+        const row=document.createElement('li');
+        const name=document.createElement('strong');name.textContent=folder.path;
+        const rights=document.createElement('p');rights.className='mini';
+        const listed=(folder.operations||[]).map(operation=>operations[operation]).filter(Boolean);
+        rights.textContent=listed.length?listed.join(' · '):'Поиск, чтение и открытие в этой папке не разрешены.';
+        row.append(name,rights);roots.append(row);
+      }
+      fileControls.append(caption,roots);
+    }
+    fileControls.append(additional);
     if(data.selected) {
       const selected=data.selected;
       const detail=document.createElement('p');detail.textContent=`${selected.filename} · изменён ${selected.modified_at} · ${selected.path}`;

@@ -36,3 +36,24 @@ test('access screen keeps the close button reachable while the rules scroll at 1
   await page.evaluate(()=>document.body.style.zoom='1');
   await dialog.press('Escape');await expect(dialog).not.toBeVisible();await expect(page.locator('#settingsOpen')).toBeFocused();
 });
+
+test('Library shows approved folders with precise human-readable rights',async({page})=>{
+  await page.route('**/api/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    const common={server_instance:'fixture',demo:false,voice:{},sources:[],devices:[],apps:[],conversations:[]};
+    if(path==='/api/setup')return route.fulfill({json:{onboarding:{completed:true},tour:{skipped:true},preferences:{}}});
+    if(path==='/api/files')return route.fulfill({json:{folder:{path:'/tmp/downloads',allowed:false},personal_mode:{
+      roots:[{path:'/tmp/reference',operations:['search','read']},{path:'/tmp/samples',operations:['open']}],
+    }}});
+    return route.fulfill({json:common});
+  });
+  await page.goto('/');
+  await page.locator('#libraryOpen').click();
+  await page.locator('#libraryFiles').click();
+  await expect(page.locator('#appsTitle')).toHaveText('Файлы и папки');
+  await expect(page.locator('#appsList')).toBeHidden();
+  const roots=page.locator('.approved-folders li');
+  await expect(roots).toHaveCount(2);
+  await expect(roots.nth(0)).toContainText('поиск · чтение');
+  await expect(roots.nth(1)).toContainText('открытие с отдельной проверкой');
+});
