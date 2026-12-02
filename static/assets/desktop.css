@@ -264,3 +264,28 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 
 .app-permissions {display:flex;flex-wrap:wrap;gap:8px 18px;grid-column:1/-1}
 .app-permissions .check {font-size:12px;margin:0;min-height:36px}
+
+/* Compact settings preserve a fixed header while the selected section scrolls. */
+#settingsDialog{
+  width:min(770px,calc(100vw - 24px));
+  height:auto;
+  max-height:calc(100dvh - 24px);
+  margin:auto;
+  padding:clamp(16px,2.4vw,25px);
+}
+#settingsDialog .dialog-heading{margin-bottom:14px}
+#settingsDialog .settings-layout{
+  grid-template-columns:162px minmax(0,1fr);
+  gap:20px;
+  height:auto;
+  max-height:calc(100dvh - 145px);
+}
+#settingsDialog .settings-tabs button{min-height:40px;padding:8px 10px}
+#settingsDialog .settings-panel{padding-bottom:.5rem}
+#settingsDialog .settings-panel label{margin-block:10px}
+#settingsDialog .access-setting{padding:.75rem 0}
+@media(max-width:560px){
+  #settingsDialog .settings-layout{display:flex;flex-direction:column;gap:12px}
+  #settingsDialog .settings-tabs{flex:0 0 auto;overflow:visible}
+  #settingsDialog .settings-tabs #doctorOpen{width:auto}
+}

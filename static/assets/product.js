@@ -5,7 +5,7 @@
   document.documentElement.dataset.expert='false';
   window.localmindScene?.setVisible(false);
   const advanced=$('settings-advanced');
-  for(const id of ['modelTelemetry','diagnostics','diagnosticResult','technical','key','modelBenchmark']){
+  for(const id of ['modelTelemetry','diagnostics','diagnosticResult','technical','key','modelBenchmark','resetConversation']){
     const item=$(id);if(!item)continue;
     if(id==='key'){
       const label=document.querySelector('label[for="key"]');if(label){label.classList.add('expert-only');advanced.append(label);}
@@ -57,6 +57,7 @@
     if(!card)return;
     const current=activeModel(),candidate=recommendation(),choice=$('modelPreference').value;
     $('manualModelControls').hidden=choice!=='manual';
+    $('settingsFindModel').hidden=Boolean(current);
     $('simpleModelName').textContent=current?compact(current):inventory?.error?'Локальный AI недоступен':'Модель ещё не выбрана';
     $('simpleModelVision').textContent=current?(current.capabilities?.includes('vision')?'Понимает изображения и снимки экрана.':'Принимает текст. Для снимков нужна модель, которая понимает изображения.'):'';
     const placements={GPU:'Используется видеокарта',CPU:'Используется процессор',hybrid:'Используются видеокарта и процессор',unloaded:'Модель загрузится при запросе',unknown:'Вычислительное устройство ещё не проверено'};
