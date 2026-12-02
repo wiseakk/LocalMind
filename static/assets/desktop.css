@@ -293,3 +293,8 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 #model{max-inline-size:min(28vw,11rem);text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
 .top-left .breadcrumb,#connectionDetails,#connectionDetails #status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top-right{justify-content:flex-end}
+
+/* A single bounded settings scroller works with keys, wheels and scrollbars. */
+#settingsDialog{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+#settingsDialog .settings-layout{height:auto;max-height:none;align-items:start}
+#settingsDialog .settings-tabs,#settingsDialog .settings-panel{overflow:visible}
