@@ -8,7 +8,7 @@
     const input=document.createElement('input');input.type='checkbox';input.value=value;input.name='accessOperation';
     label.append(input,text);$('accessOperations').append(label);
   }
-  let policy=null,draft=null,sequence=0,opener=null,reading=0;
+  let policy=null,draft=null,sequence=0,reading=0;
   const mode=()=>document.querySelector('input[name="accessMode"]:checked').value;
   const credentials=()=>({revision:policy?.revision,server_instance:policy?.server_instance});
   async function api(path,body){
@@ -66,13 +66,13 @@
     catch(e){if(current===reading){policy=null;$('accessStatus').textContent=e.message;}}
     finally{if(current===reading)$('saveAccess').disabled=!policy;}
   }
-  function open(event){
-    opener=event.currentTarget;if($('settingsDialog').open)$('settingsDialog').close();
+  function open(){
+    if($('settingsDialog').open)$('settingsDialog').close();
     dialog.showModal();window.closeSidebar?.();refresh();
   }
   $('capabilitiesOpen').addEventListener('click',open);$('openAccessSettings').addEventListener('click',open);
   $('accessClose').onclick=()=>dialog.close();
-  dialog.addEventListener('close',()=>{clearDraft();reading++;(window.matchMedia?.('(max-width:760px)').matches?$('sidebarToggle'):(opener?.id==='openAccessSettings'?$('settingsOpen'):opener||$('capabilitiesOpen'))).focus();});
+  dialog.addEventListener('close',()=>{clearDraft();reading++;(window.matchMedia?.('(max-width:760px)').matches?$('sidebarToggle'):$('settingsOpen')).focus();});
   $('accessForm').addEventListener('input',()=>{clearDraft();sync();});
   $('accessRuleText').addEventListener('input',clearDraft);$('accessRuleScope').addEventListener('change',clearDraft);
   $('key').addEventListener('change',()=>{clearDraft();if(dialog.open)refresh();});
@@ -85,7 +85,7 @@
       showPolicy(data);$('accessStatus').textContent='Режим и области сохранены. Старые выбранные цели и подтверждения отозваны.';
     }catch(e){$('accessStatus').textContent=e.message;}finally{$('saveAccess').disabled=!policy;}
   });
-  $('accessApps').onclick=()=>{dialog.close();window.localmindAppsOpener=$('capabilitiesOpen');$('appsOpen').click();};
+  $('accessApps').onclick=()=>{dialog.close();window.localmindAppsOpener=$('settingsOpen');$('appsOpen').click();};
   $('previewAccessRule').onclick=async()=>{
     if(!policy){$('accessStatus').textContent='Сначала загрузите сохранённую политику.';return;}
     clearDraft();const request=sequence;$('previewAccessRule').disabled=true;

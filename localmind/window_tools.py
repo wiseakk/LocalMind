@@ -380,6 +380,51 @@ class WindowTools:
                                       status_text=reason, data=result.data)
         return windows[0]['window_id'], None
 
+    def launch_new_instance(self, app_id, launcher, timeout=6.0):
+        """Start the checked desktop entry once and observe a newly listed window."""
+        action = 'apps.launch_new_instance'
+        from .hyprland_windows import HyprlandWindowBackend
+        try:
+            with self.target_provider(app_id) as target:
+                self._check_policy(target, 'launch')
+                if not isinstance(self.backend, HyprlandWindowBackend) or target.path != Path('/usr/bin/kitty'):
+                    return refused(action, app_id, 'Для этого приложения открытие нового окна пока не подтверждено.',
+                                   status='unsupported')
+                original = target
+            snapshot = self.list_running(app_id)
+            if not snapshot.success or snapshot.data.get('truncated'):
+                return refused(action, app_id, 'Не удалось надёжно проверить уже открытые окна.',
+                               status='inspection_unavailable')
+            existing = {row['window_id'] for row in snapshot.data['windows']}
+            check_cancelled()
+            with self.target_provider(app_id) as target:
+                self._check_policy(target, 'launch')
+                if target != original:
+                    return refused(action, app_id, 'Цель приложения изменилась.', status='stale_target')
+                launched = launcher(app_id)
+            if not launched.success:
+                return replace(launched, action=action)
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                check_cancelled()
+                with self.target_provider(app_id) as target:
+                    self._check_policy(target, 'launch')
+                    if target != original:
+                        break
+                observed = self.list_running(app_id)
+                if observed.success and not observed.data.get('truncated'):
+                    windows = [row for row in observed.data['windows'] if row['window_id'] not in existing]
+                    if len(windows) == 1:
+                        return ActionResult(True, action, app_id, 'observed', 'visible_window',
+                                            status_text='Появилось новое окно Kitty.', data=windows[0])
+                    if len(windows) > 1:
+                        break
+                time.sleep(.15)
+            return refused(action, app_id, 'Запуск передан приложению, но новое окно однозначно не подтверждено.',
+                           status='window_unconfirmed')
+        except AppError as exc:
+            return refused(action, app_id, str(exc), status='permission_required')
+
     def open_app(self, app_id, launcher):
         """Launch once, then observe a permission-bound window and focus it.
 

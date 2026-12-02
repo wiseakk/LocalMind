@@ -172,6 +172,25 @@ def parse_app_intent(text: str, aliases: Mapping[str, Sequence[str]]) -> AppInte
     return proposals[0] if len(proposals) == 1 else None
 
 
+def new_window_target(text: str):
+    """Recognize only a complete request with no second command or shell syntax."""
+    if not isinstance(text, str) or len(text) > 2000 or any(mark in text for mark in _QUOTES):
+        return None
+    clause = action_clause(text)
+    if command_negated(clause):
+        return None
+    proposal = re.fullmatch(
+        r'(?:пожалуйста[, ]+)?(?:открой|создай|запусти)\s+'
+        r'(?:новое окно|е[щш][её] одно окно|новый экземпляр)\s+'
+        r'([a-zа-яё0-9._ -]{1,80})[.!?]?', clause, flags=re.I)
+    if not proposal:
+        return None
+    name = proposal[1].strip().rstrip('.')
+    if name.casefold().startswith('терминала '):
+        name = name.split(' ', 1)[1]
+    return 'терминал' if name.casefold() == 'терминала' else name
+
+
 def focus_request_target(text: str) -> str | None:
     """Consume an entire one-time foreground request, including modal forms."""
     if not isinstance(text, str) or len(text) > 2000 or any(mark in text for mark in _QUOTES):

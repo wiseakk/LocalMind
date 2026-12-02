@@ -77,7 +77,19 @@
           try{await api('/select',{model:row.name});await refresh();}
           catch(error){description.textContent=error.message;use.disabled=false;}
         };
-        card.append(label,description,placement,use,detail);list.append(card);
+        card.append(label,description,placement,use,detail);
+        if(row.name!==activeSelection&&row.digest){
+          const remove=document.createElement('button');remove.type='button';remove.className='text-button';
+          remove.textContent='Удалить';remove.disabled=row.loaded===true;
+          remove.onclick=async()=>{
+            if(!window.confirm('Удалить «'+row.name+'» из локального хранилища моделей?'))return;
+            remove.disabled=true;
+            try{await api('/remove',{model:row.name,digest:row.digest,confirmed:true});await refresh();}
+            catch(error){description.textContent=error.message;remove.disabled=false;}
+          };
+          card.append(remove);
+        }
+        list.append(card);
       }
       if (data.last_response) observe(data.last_response);
       await refreshHardware();
@@ -168,7 +180,7 @@
           await api('/downloads', {source: row.source, identity: row.id, quantization: row.quantization,
             context: Number($('contextTokens').value), accept_license: accept.checked,
             acknowledge_unknown_disk: diskAccept.checked, fingerprint: row.fingerprint});
-          status.textContent = 'Загрузка начата. Активная модель сохранена.'; await resumePolling();window.localmindDownloads?.open();
+          status.textContent = 'Загрузка начата. Активная модель сохранена.'; await resumePolling();window.localmindDownloads?.track?.();window.localmindDownloads?.open();
         } catch (error) { status.textContent = error.message; }
         finally { updatePull(); }
       });

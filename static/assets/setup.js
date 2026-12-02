@@ -77,7 +77,7 @@
           alternate.disabled=true;
           try{
             await api('/voice',{kind,profile:selected,source:'verified_files',fingerprint:row.mirror_fingerprint});
-            poll();
+            window.localmindDownloads?.track?.();poll();
           }catch(e){paragraph(e.message,card);}
           finally{alternate.disabled=false;}
         });
@@ -92,7 +92,7 @@
         b.disabled=true;error.hidden=true;
         try{
           await api('/voice',{kind,...(kind==='asr'?{profile:selected}:{})});
-          poll();
+          window.localmindDownloads?.track?.();poll();
           paragraph('Задача запущена. Прогресс и отмена доступны в «Загрузках».',card);
         }catch(e){paragraph(e.message,card);}finally{b.disabled=false;}
       });b.disabled=row?.state==='dependency_missing'&&!row?.runtime_installable;card.append(b);
@@ -248,7 +248,7 @@
             }
             const pull=button('Скачать выбранную модель',async()=>{
               pull.disabled=true;
-              try{await modelApi('/downloads',{source:row.source,identity:row.id,quantization:row.quantization,context:4096,accept_license:accept.checked,acknowledge_unknown_disk:disk.checked,fingerprint:row.fingerprint});poll();}
+              try{await modelApi('/downloads',{source:row.source,identity:row.id,quantization:row.quantization,context:4096,accept_license:accept.checked,acknowledge_unknown_disk:disk.checked,fingerprint:row.fingerprint});window.localmindDownloads?.track?.();poll();}
               catch(e){showError(e);pull.disabled=false;}
             });pull.disabled=true;accept.onchange=disk.onchange=()=>{pull.disabled=row.compatibility==='blocked'||!accept.checked||(row.disk?.free==null&&!disk.checked);};card.append(pull);content.append(card);
           }
@@ -280,7 +280,7 @@
     const label=document.createElement('label');label.className='check';const accept=document.createElement('input');accept.type='checkbox';label.append(accept,' Я принимаю лицензию и разрешаю импорт модели');card.append(label);
     const diskLabel=document.createElement('label');diskLabel.className='check';const disk=document.createElement('input');disk.type='checkbox';diskLabel.append(disk,' Разрешаю импорт без проверки свободного места');
     if(data.offline_disk?.free==null){paragraph('Свободное место в хранилище модели не удалось проверить.',card);card.append(diskLabel);}
-    const b=button('Установить модель из комплекта',async()=>{b.disabled=true;try{await api('/offline-model',{accept_license:accept.checked,acknowledge_unknown_disk:disk.checked});paragraph('Импорт начат. Активная нейросеть не изменится.',card);}catch(e){showError(e);}finally{b.disabled=false;}});card.append(b);content.append(card);
+    const b=button('Установить модель из комплекта',async()=>{b.disabled=true;try{await api('/offline-model',{accept_license:accept.checked,acknowledge_unknown_disk:disk.checked});window.localmindDownloads?.track?.();paragraph('Импорт начат. Активная нейросеть не изменится.',card);}catch(e){showError(e);}finally{b.disabled=false;}});card.append(b);content.append(card);
   }
   async function poll(){
     clearTimeout(timer);if(!downloadTarget()||document.hidden)return;

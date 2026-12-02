@@ -338,9 +338,10 @@ def info(x_localmind_key: Annotated[str | None, Header()] = None):
     authorize(x_localmind_key)
     voice = voice_status()
     from .vision import available as screen_available
+    enabled = _screen_enabled()
     return {'name':'LocalMind', 'version':'1.0.0', 'demo':is_demo(), 'model':manager.active,
-            'server_instance':SERVER_INSTANCE, 'screen_capture': _screen_enabled() and screen_available(),
-            'screen_enabled': _screen_enabled(),
+            'server_instance':SERVER_INSTANCE, 'screen_capture': enabled and screen_available(),
+            'screen_enabled': enabled,
             'devices':device_catalog(), 'voice_available':voice['stt_installed'], 'voice':voice}
 
 def _entry(data: ChatRequest):
@@ -399,6 +400,8 @@ def _entry(data: ChatRequest):
                         or bound[2] not in attachment_ids or bound[3]):
                     raise AttachmentError('Запрос снимка устарел или уже был отправлен на анализ.')
                 conversation.screen_request = (*bound[:3], True)
+                compare = active and active[0] != bound[2] and screen_intent(data.text, has_frame=True) == 'compare'
+                attachment_ids = ([active[0]] if compare else []) + [bound[2]]
                 visual_turn = True
             else:
                 pending_mode = screen_intent(data.text, has_frame=bool(active)) if screen_enabled else None
@@ -439,6 +442,9 @@ def _entry(data: ChatRequest):
                 prepared = prepare_reply(data.text, [], data.actions_authorized, data.response_length,
                                          data.compose_actions, generation, conversation=conversation, local_retrieval=data.local_retrieval,
                                          document_facts=[] if pending_mode else context, llm_first=not pending_mode)
+            if not screen_enabled and prepared.initial.pop('vision_intent', None):
+                prepared.initial.update(answer='Анализ экрана отключён. Его можно включить в настройках доступа.',
+                                        engine='screen-disabled')
             if pending_mode:
                 prepared.dialogue = False
                 prepared.initial.update(answer='Выбери область экрана, которую нужно проанализировать.',
@@ -446,6 +452,8 @@ def _entry(data: ChatRequest):
                     vision_intent={'name': 'vision.capture_and_analyze', 'mode': pending_mode})
             elif private and not project_turn:
                 prepared.history.extend(conversation.screen_history)
+                if active and not data.vision_request_id:
+                    prepared.visual_question = active[1]
                 prepared.initial['private_screen_turn'] = True
             if project_turn:
                 prepared.initial['private_workspace_turn'] = True
@@ -518,10 +526,11 @@ def create_conversation(x_localmind_key: Annotated[str | None, Header()] = None)
 
 
 @app.get('/api/conversations/{conversation_id}')
-def conversation_status(conversation_id: str, x_localmind_key: Annotated[str | None, Header()] = None):
+def conversation_status(conversation_id: str, x_localmind_key: Annotated[str | None, Header()] = None,
+                        include_session: bool = False):
     authorize(x_localmind_key)
     try:
-        return {**conversations.read(conversation_id), 'server_instance': SERVER_INSTANCE}
+        return {**conversations.read(conversation_id, include_session=include_session), 'server_instance': SERVER_INSTANCE}
     except ConversationError as exc:
         raise HTTPException(409, str(exc)) from exc
 

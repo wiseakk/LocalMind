@@ -24,7 +24,7 @@ function fakeServer(){
       return Response.json({conversations:[...records.values()].map(item=>({...item,message_count:item.messages.length})).reverse()});
     }
     if(url.startsWith('/api/conversations/')){
-      const id=url.split('/').at(-1),item=records.get(id);
+      const id=new URL(url,'http://127.0.0.1').pathname.split('/').at(-1),item=records.get(id);
       if(!item)return Response.json({detail:'Беседа отсутствует'},{status:404});
       if(method==='DELETE'){
         if(!body.confirmed)return Response.json({detail:'Подтвердите удаление'},{status:409});
@@ -209,9 +209,9 @@ async function choose(context,id){
       d.querySelector('.history-entry .text-button').click();d.querySelector('#renameInput').value='<svg onload=alert(1)>Имя';
       d.querySelector('#renameForm').dispatchEvent(new w.Event('submit',{cancelable:true}));await pause(20);
       assert.equal(d.querySelector('#historyList svg[onload]'),null);assert.equal([...server.records.values()][0].title,'<svg onload=alert(1)>Имя');
-      w.confirm=()=>false;d.querySelector('.history-entry button:last-child').click();await pause(10);
+      w.confirm=()=>false;d.querySelector('.history-entry > button[aria-label^="Удалить"]').click();await pause(10);
       assert.equal(server.records.size,1);assert.equal(requests.filter(request=>request.method==='DELETE').length,0);
-      w.confirm=()=>true;d.querySelector('.history-entry button:last-child').click();await pause(20);
+      w.confirm=()=>true;d.querySelector('.history-entry > button[aria-label^="Удалить"]').click();await pause(20);
       assert.equal(server.records.size,0);assert.equal(d.querySelectorAll('.bubble').length,0);
       assert.deepEqual(JSON.parse(requests.find(request=>request.method==='DELETE').body),{confirmed:true});
     }finally{dom.window.close();}
@@ -229,7 +229,7 @@ async function choose(context,id){
     let release;const context=setup({fetch:async(url,init,server)=>init.method==='DELETE'?new Promise(resolve=>{release=async()=>resolve(await server.request(url,init));}):null});
     const {dom,w,d,server,requests}=context;
     try{
-      await pause(20);await w.sendText('Удаляемый разговор');d.querySelector('.history-entry button:last-child').click();await pause(5);
+      await pause(20);await w.sendText('Удаляемый разговор');d.querySelector('.history-entry > button[aria-label^="Удалить"]').click();await pause(5);
       assert.equal(d.querySelector('#send').disabled,true);await w.sendText('Не отправлять');await w.newConversation();
       assert.equal(requests.filter(request=>request.url==='/api/chat/stream').length,1);
       await release();await pause(25);assert.equal(d.querySelector('#send').disabled,false);assert.equal(server.records.size,0);

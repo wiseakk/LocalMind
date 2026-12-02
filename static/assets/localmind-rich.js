@@ -5,7 +5,7 @@
   function hideMathInMarkdown(text) {
     const math = [];
     // Keep fenced/inline code untouched before extracting math.
-    const protectedCode = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)/g;
+    const protectedCode = /(^ {0,3}(?:`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:^ {0,3}(?:`{3,}|~{3,})[ \t]*(?=\n|$)|(?![\s\S])))?|`+[^`\n]*`+)/gm;
     const segments = text.split(protectedCode);
     // Single dollars remain literal, so currency and shell snippets stay intact.
     const mathPattern = /\\\[[\s\S]*?\\\]|\$\$[\s\S]*?\$\$|\\\([\s\S]*?\\\)/g;
@@ -15,8 +15,7 @@
         return segment.replace(mathPattern, (raw) => {
           const display = raw.startsWith('\\[') || raw.startsWith('$$');
           const tex = raw.slice(2, -2).trim();
-          const inlineTex = raw.startsWith('$') && !raw.startsWith('$$');
-          const expression = inlineTex ? raw.slice(1, -1).trim() : tex;
+          const expression = tex;
           const id = math.length;
           math.push({ expression, display });
           return `LOCALMINDMATH${id}TOKEN`;

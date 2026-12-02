@@ -563,6 +563,8 @@ def ollama_chat(messages: list, tools: list, *, response_format: dict | None = N
             with client.stream('POST', f'{base_url}/api/chat', json=body) as response:
                 _check_ollama_response(response, has_images)
                 data = json.loads(b''.join(_bounded_bytes(response, maximum=131072)))
+                if 'answer' in (response_format or {}).get('properties', {}) and data.get('done_reason') == 'length':
+                    raise ModelAnswerIncomplete()
                 _raise_model_memory(data.get('error'), has_images)
                 if data.get('error') or (has_images and data.get('message', {}).get('tool_calls')):
                     raise ValueError('Model generation failed')
@@ -601,6 +603,8 @@ def ollama_chat(messages: list, tools: list, *, response_format: dict | None = N
                         callback(prefix[len(emitted):])
                         emitted = prefix
                 if chunk.get('done'):
+                    if chunk.get('done_reason') == 'length':
+                        raise ModelAnswerIncomplete()
                     from .model_manager import observe
                     observe(chunk)
                     _resident_model = config.model
@@ -620,6 +624,10 @@ LENGTHS = {
 
 class VisionUnavailable(ValueError):
     pass
+
+
+class ModelAnswerIncomplete(ValueError):
+    """The model reached its generation budget before finishing."""
 
 
 class ContextBudgetError(ValueError):
@@ -644,6 +652,7 @@ class PreparedReply:
     capability_facts: object = None
     retrieval_facts: object = None
     document_facts: object = None
+    visual_question: str | None = None
     context_budget: object = None
     workspace: object = None
 
@@ -722,20 +731,26 @@ def prepare_reply(text: str, history: list | None = None, actions_authorized: bo
         return prepared
     from .file_requests import directory_request, image_path_request
     directory_intent = directory_request(text)
+    from .orchestration import new_window_intent
+    from .smart_search import followup
+    exact = new_window_intent(text)
+    if conversation and not (exact[0] or exact[1]):
+        exact = followup(text, conversation)
+    explicit_intent = bool(exact[0] or exact[1])
     if image_path_request(text):
         prepared.compose_actions = False
         base.update(answer='Анализ изображения по пути на диске пока не поддерживается. Прикрепи изображение к сообщению.',
                     engine='vision-unavailable')
         return prepared
-    if conversation and directory_intent is None:
+    if conversation and directory_intent is None and not explicit_intent:
         from .natural_actions import prepare as prepare_natural_actions
         if prepare_natural_actions(prepared, actions_authorized, assess_action, ollama_chat if llm_first else None):
             return prepared
-    if llm_first and conversation and directory_intent is None:
+    if llm_first and conversation and directory_intent is None and not explicit_intent:
         from .llm_planner import prepare as prepare_tools
         if prepare_tools(prepared, actions_authorized, ollama_chat, has_document_context=bool(document_facts)):
             return prepared
-    if conversation and directory_intent is None:
+    if conversation and directory_intent is None and not explicit_intent:
         from .orchestration import compound_parts, validate_sequence
         parts = compound_parts(text)
         if len(parts) > 6:
@@ -806,10 +821,10 @@ def prepare_reply(text: str, history: list | None = None, actions_authorized: bo
         return prepared
     assessment = assess_action(text)
     result = None
-    if conversation or directory_intent:
+    if conversation or directory_intent or explicit_intent:
         from .orchestration import pc_intent, propose_intent
         intent, clarification, reference = ((directory_intent, None, None) if directory_intent
-                                           else pc_intent(text, conversation, assessment))
+                                           else exact if explicit_intent else pc_intent(text, conversation, assessment))
         if clarification:
             result = refused('policy', None, clarification, status='clarification_required')
             prepared.compose_actions = False
@@ -1029,6 +1044,17 @@ def _trim_answer(answer: str, limit: int) -> str:
     if len(answer) <= limit:
         return answer
     excerpt = answer[:limit - 1]
+    # Do not publish a half-written example as executable code.
+    opened = None
+    for match in re.finditer(r'^ {0,3}(`{3,}|~{3,})([^\n]*)', excerpt, re.M):
+        fence, tail = match.groups()
+        if opened is None:
+            opened = (fence, match.start())
+        elif fence[0] == opened[0][0] and len(fence) >= len(opened[0]) and not tail.strip():
+            opened = None
+    if opened:
+        introduction = excerpt[:opened[1]].rstrip()
+        return (introduction + '\n\n' if introduction else '') + 'Пример не поместился в ответ. Попроси привести его отдельно.'
     endings = list(re.finditer(r'[.!?…](?:[»”"\)\]]*)\s', excerpt))
     if endings and endings[-1].end() >= limit // 2:
         return excerpt[:endings[-1].end()].strip()
@@ -1158,6 +1184,10 @@ def _dialogue_answer(prepared: PreparedReply) -> str:
                          )
         messages.append({'role': 'user', 'content': prefix + json.dumps(document, ensure_ascii=False),
                          '_document': document, '_prefix': prefix})
+    if images and prepared.visual_question:
+        messages.append({'role': 'user', 'content':
+            'Исходный вопрос, к которому привязан ранее выбранный снимок (контекст): '
+            + prepared.visual_question[:500]})
     user_message = {'role': 'user', 'content': prepared.text}
     if images:
         messages[0]['content'] = (
@@ -1262,6 +1292,9 @@ def _complete_reply(prepared: PreparedReply) -> dict:
             response.update(answer=str(exc), engine='context-budget')
         except ModelMemoryUnavailable as exc:
             response.update(answer=str(exc), engine='offline-error', generation_error='insufficient_memory')
+        except ModelAnswerIncomplete:
+            response.update(answer='Ответ оборвался на лимите модели. Попроси разобрать вопрос по частям или увеличь бюджет ответа в дополнительных настройках.',
+                            engine='offline-error', generation_error='answer_incomplete')
         except httpx.TimeoutException:
             response.update(answer='Модель отвечает дольше обычного. Можно повторить запрос.',
                             engine='offline-error', generation_error='generation_timeout')

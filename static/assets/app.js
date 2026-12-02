@@ -209,7 +209,7 @@ function renderStatus(el, value) {
     const fileTool=result.action?.startsWith('files.');
     const target=fileTool
       ? result.data?.directory_name || result.data?.filename || (/^(?:[a-z]:[/\\]|\/)/i.test(resolved||'')?resolved:'Файлы')
-      : resolved || result.data?.application || (result.action?.startsWith('devices.')?'Устройство':'Действие');
+      : result.data?.application || (/^app-[a-f0-9]+$/i.test(resolved||'')?'Приложение':resolved) || (result.action?.startsWith('devices.')?'Устройство':'Действие');
     const observed={on:'включено',off:'выключено',visible_window:'видимое окно',running:'процесс работает',unknown:'неизвестно',directory_entries:'содержимое папки проверено'};
     const actual=observed[result.observed_state]&&result.execution_status!=='request_accepted'?' · Наблюдение: '+observed[result.observed_state]:'';
     chip.textContent = (result.mode==='DEMO'?'ДЕМО · симуляция · ':'') + target + ' · ' + (result.success ? states[result.execution_status] || result.status_text || 'Проверка завершена' : userFailures[result.error] || userFailures[result.status_text] || result.error || result.status_text || userFailures[result.execution_status] || 'Действие не выполнено')+actual;
@@ -263,6 +263,11 @@ let pendingVision=null, visionCaptureInFlight=false;
 async function sendText(value, vision=null) {
   if (busy || voiceBusy || recording || resetting) return;
   const text = value.trim(); if (!text && !window.localmindAttachments?.contextIds().length) return;
+  if(!vision&&/^(?:пожалуйста[, ]+)?(?:экспортируй|выгрузи|можешь выгрузить)\s+(?:(?:этот|текущий)\s+)?(?:разговор|диалог|все данные диалога)(?:\s+(?:со всеми вложениями и диагностикой|полностью))?[?.!]*$/iu.test(text)){
+    if(!currentConversation.serverId){state('Сначала отправь сообщение в этом разговоре.');return;}
+    openExport(currentConversation);
+    return;
+  }
   if (!serverInstance) { showError('Сначала восстановите подключение к серверу.'); return; }
   if(window.localmindAttachments?.hasPending()){state('Дождитесь подготовки документов или удалите их.');return;}
   if(!vision&&pendingVision&&pendingVision.phase!=='completed') cancelVision(pendingVision,'cancelled',false);
@@ -359,6 +364,12 @@ async function sendText(value, vision=null) {
       return;
     }
     el.querySelector('.pending')?.remove(); renderLocalMindMessage(el.querySelector('.rendered-message'), finalValue.display_text ?? finalValue.answer);
+    if(finalValue.engine==='screen-disabled'){
+      const enable=document.createElement('button');enable.type='button';enable.className='text-button';
+      enable.textContent='Настроить доступ к экрану';
+      enable.onclick=()=>window.localmindOpenPermission?.('screen');
+      el.append(enable);
+    }
     window.localmindWorkspaces?.render(el,finalValue);
     if(finalValue.context_budget?.truncated){const notice=document.createElement('small');notice.className='meta';notice.textContent='Контекст сокращён: часть старой истории или источников не включена.';el.append(notice);}
     for(const source of finalValue.sources || []) {
@@ -851,7 +862,7 @@ async function selectConversation(item,ownedTransaction=false){
     let restored=null;
     if(item.serverId){
       if(item.saveChain)await item.saveChain;
-      restored=await conversationAPI('/'+encodeURIComponent(item.serverId));
+      restored=await conversationAPI('/'+encodeURIComponent(item.serverId)+'?include_session=true');
       // Never use old rendered DOM containing live action/window selectors after
       // reopening. Only server journal text is restored, through safe Markdown.
       const previous=item.messages;

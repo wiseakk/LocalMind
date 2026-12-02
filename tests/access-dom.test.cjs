@@ -54,7 +54,7 @@ const initial={mode:'restricted',revision:'revision-one',server_instance:'instan
     assert.equal(requests.filter(r=>r.url.endsWith('/apply')).length,1);assert.match(d.querySelector('#accessRules').textContent,/Загрузки/);
     assert.match(d.querySelector('#accessStatus').textContent,/сохранено/);
     d.querySelector('#refreshAccessLog').click();await pause();assert.match(d.querySelector('#actionJournal').textContent,/revision-two/);assert.equal(d.querySelector('#actionJournal script'),null);
-    d.querySelector('#accessClose').click();assert.equal(d.activeElement.id,'capabilitiesOpen');
+    d.querySelector('#accessClose').click();assert.equal(d.activeElement.id,'settingsOpen');
     assert.ok(!/\?{3,}|\ufffd/.test(source+html),'Russian labels survive source encoding');
     console.log('PASS access UI explicit mode choice, preview/apply/cancel, ambiguity, stale drafts and escaped audit');
   }finally{w.close();}

@@ -37,6 +37,7 @@ class Conversation:
     references: dict[str, Reference] = field(default_factory=dict)
     focus: str | None = None
     file_results: tuple[str, ...] = ()
+    file_result_names: dict = field(default_factory=dict)
     screen_history: list = field(default_factory=list)
     live_export: list = field(default_factory=list)
     screen_request: tuple | None = None
@@ -93,6 +94,7 @@ class Conversation:
                 data = search.get('data') or {}
                 files = data.get('files') or ([data] if data.get('file_id') else [])
                 self.file_results = tuple(item['file_id'] for item in files)
+                self.file_result_names = {item['file_id']: item.get('filename', '') for item in files}
                 self.references.pop('file', None)
                 if self.focus == 'file':
                     self.focus = None
@@ -336,6 +338,7 @@ class ConversationStore:
             conversation.history.clear()
             conversation.references.clear()
             conversation.file_results = ()
+            conversation.file_result_names.clear()
             conversation.screen_history.clear()
             conversation.live_export.clear()
             conversation.active_visual_context = None
@@ -389,11 +392,15 @@ class ConversationStore:
         finally:
             self.release(conversation)
 
-    def read(self, key):
+    def read(self, key, *, include_session=False):
         conversation = self.acquire(key)
         try:
             with self._lock, self._transaction() as db:
                 messages = [dict(row) for row in db.execute('SELECT id,role,content,created_at FROM messages WHERE conversation_id=? ORDER BY sequence', (key,))]
+            if include_session:
+                messages.extend({k: row[k] for k in ('id', 'role', 'content', 'created_at')}
+                                for row in conversation.live_export)
+                messages.sort(key=lambda row: row['created_at'] or '')
             return {'conversation_id': key, 'title': conversation.title, 'created_at': conversation.created_at,
                     'updated_at': conversation.updated_at, 'draft': conversation.draft,
                     'context': dict(conversation.context), 'messages': messages,

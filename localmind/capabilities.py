@@ -57,6 +57,11 @@ def _open_if_stopped(args, owner):
     return _windows().open_if_stopped(args['app_id'], open_app)
 
 
+def _new_instance(args, owner):
+    from .agent import open_app
+    return _windows().launch_new_instance(args['app_id'], open_app)
+
+
 def _focus_document(args, owner):
     from .file_access import file_access
     info = file_access.selected_info(owner, args['file_id'])
@@ -172,6 +177,8 @@ class CapabilityRegistry:
             Capability('apps.list_running', (), 'reviewed_request_and_app_grant', 'Список проверенных окон разрешённых приложений.', lambda a, o: _windows().list_running()),
             Capability('apps.open_if_stopped', ('app_id',), 'fingerprint_bound_app_grant',
                        'Запустить приложение, если проверенный процесс ещё не работает.', _open_if_stopped),
+            Capability('apps.launch_new_instance', ('app_id',), 'fingerprint_bound_app_grant',
+                       'Создать новое окно для приложения с поддерживаемым способом запуска.', _new_instance),
             Capability('apps.open', ('app_id',), 'fingerprint_bound_app_grant', 'Запустить разрешённое приложение или выбрать его проверенное окно.', _open),
             Capability('apps.focus', ('app_id',), 'fingerprint_bound_app_grant', 'Найти окно разрешённого приложения и один раз вывести на передний план; без always-on-top.', lambda a, o: _windows().focus_app(a['app_id'])),
             Capability('apps.focus_window', ('window_id',), 'verified_window_and_app_grant', 'Перевести проверенное окно на передний план, если Windows разрешает.', lambda a, o: _windows().focus_window(a['window_id'])),
@@ -243,7 +250,7 @@ class CapabilityRegistry:
                           'files.list_directory', 'files.describe_selected_file', 'files.prepare_mutation',
                           'devices.list_enabled'))
             if available():
-                linux.update(('apps.list_running', 'apps.focus', 'apps.focus_window', 'apps.open_if_stopped', 'files.focus_selected_document'))
+                linux.update(('apps.launch_new_instance', 'apps.list_running', 'apps.focus', 'apps.focus_window', 'apps.open_if_stopped', 'files.focus_selected_document'))
         return [{'name': t.name, 'arguments': t.schema(), 'permission': t.permission,
                  'available': t.name == 'set_light' or os.name == 'nt' or t.name in linux, 'description': t.description}
                 for t in self.tools.values()]

@@ -803,10 +803,10 @@ function makeCanvasDom(){
       scene.configure({low:false,reduced:false});Object.defineProperty(d,'hidden',{configurable:true,value:true});d.dispatchEvent(new w.Event('visibilitychange'));const hidden=scene.stats().frames;await pause(110);assert.equal(scene.stats().frames,hidden);assert.equal(scene.stats().scheduled,false);
     }finally{dom.window.close()}
   });
-  await run('REAL badge and lamp suggestion identify physical device commands',async()=>{
+  await run('normal mode hides the demo badge and identifies physical devices',async()=>{
     const dom=makeDom(async()=>Response.json({server_instance:'test',demo:false,model:'test',devices:[{id:'desk_light',name:'Lamp'}],apps:[],voice:{}})),w=dom.window,d=w.document;
     try{
-      await pause(10);assert.equal(d.querySelector('#mode').textContent,'REAL · HA');assert.equal(d.querySelector('#mode').closest('.topbar')!==null,true);assert.ok(d.querySelector('#lampSuggestionCaption').textContent.includes('реальное устройство'));assert.ok(!d.querySelector('#lampSuggestionCaption').textContent.includes('DEMO'));
+      await pause(10);assert.equal(d.querySelector('#mode').hidden,true);assert.equal(d.querySelector('#mode').closest('.topbar')!==null,true);assert.ok(d.querySelector('#lampSuggestionCaption').textContent.includes('реальное устройство'));assert.ok(!d.querySelector('#lampSuggestionCaption').textContent.includes('DEMO'));
     }finally{dom.window.close()}
   });
   await run('audio amplitude uses analyser samples; pause clears speaking state; release disconnects',async()=>{

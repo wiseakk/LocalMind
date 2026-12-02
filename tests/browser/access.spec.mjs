@@ -14,7 +14,7 @@ test('access screen keeps the close button reachable while the rules scroll at 1
     if(path==='/api/actions')return json({actions:[]});
     return json({server_instance:'fixture',demo:true,devices:[],voice:{voices:[]},models:[],apps:[],sources:[],folder:{allowed:false},jobs:[],conversations:[]});
   });
-  await page.goto('/');await page.locator('#capabilitiesOpen').click();
+  await page.goto('/');await page.locator('#settingsOpen').click();await page.locator('#tab-advanced').click();await page.locator('#expertMode').check();await page.locator('#openAccessSettings').click();
   const dialog=page.locator('#accessDialog');await expect(dialog).toBeVisible();
   await expect(page.locator('#accessCurrent')).toContainText('Ограниченный доступ');
   expect(mutations.filter(m=>m.path==='/api/access-policy')).toHaveLength(0);
@@ -34,5 +34,5 @@ test('access screen keeps the close button reachable while the rules scroll at 1
     await page.locator('#accessClose').click({trial:true});
   }
   await page.evaluate(()=>document.body.style.zoom='1');
-  await dialog.press('Escape');await expect(dialog).not.toBeVisible();await expect(page.locator('#capabilitiesOpen')).toBeFocused();
+  await dialog.press('Escape');await expect(dialog).not.toBeVisible();await expect(page.locator('#settingsOpen')).toBeFocused();
 });

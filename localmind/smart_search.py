@@ -181,12 +181,16 @@ def followup(text, conversation):
     from .capabilities import ToolIntent
     from .conversations import Reference
     value = normalized(text.strip().rstrip('.!?'))
-    ordinal = re.fullmatch(r'открой\s+(\w+)(?:\s+(?:результат|файл))?', value)
+    ordinal = re.fullmatch(r'открой\s+(\w+)(?:\s+(результат|файл|pdf(?:-файл)?|пдф))?', value)
     if ordinal and ordinal[1] in ORDINALS:
         number = ORDINALS.index(ordinal[1])
-        if number >= len(conversation.file_results):
+        selected = conversation.file_results
+        if ordinal[2] and ordinal[2] not in ('результат', 'файл'):
+            filenames = getattr(conversation, 'file_result_names', {})
+            selected = tuple(key for key in selected if filenames.get(key, '').casefold().endswith('.pdf'))
+        if number >= len(selected):
             return None, 'В последнем поиске нет результата с таким номером.', None
-        file_id = conversation.file_results[number]
+        file_id = selected[number]
         return ToolIntent('files.open_selected_file', {'file_id': file_id}), None, Reference('file', file_id)
     if re.fullmatch(r'(?:покажи|сфокусируй|активируй)\s+(?:(?:его|ее)\s+окно|окно\s+(?:этого документа|этого файла))', value):
         ref = conversation.references.get('file') if conversation.focus == 'file' else None

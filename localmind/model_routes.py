@@ -11,6 +11,45 @@ from .model_benchmark import benchmarks, BenchmarkBusy
 router = APIRouter(prefix='/api/models')
 
 
+class ModelRemoval(BaseModel):
+    model_config = {'extra': 'forbid'}
+    model: str
+    digest: str = Field(pattern=r'^(?:sha256:)?[a-f0-9]{64}$')
+    confirmed: Literal[True]
+
+
+@router.post('/remove')
+def remove_model(data: ModelRemoval):
+    from .agent import _inference_slot, _local_ollama_url
+    from .download_store import ACTIVE
+    from .model_manager import installed_detail, manager, ollama_json
+
+    try:
+        with _inference_slot(), catalog.downloads.lock:
+            if manager.active == data.model:
+                raise ValueError('Сначала выбери другую модель в настройках.')
+            tags = ollama_json('GET', 'tags').get('models', [])
+            known = installed_detail(data.model, tags)
+            if known.get('digest') != data.digest:
+                raise ValueError('Модель изменилась. Обнови каталог и подтверди повторно.')
+            loaded = ollama_json('GET', 'ps').get('models')
+            if not isinstance(loaded, list) or any(row.get('name') == data.model for row in loaded):
+                raise ValueError('Убедись, что модель выгружена, и повтори.')
+            if any(row['status'] in ACTIVE for row in catalog.downloads.snapshot()):
+                raise ValueError('Дождись завершения текущей загрузки.')
+            with httpx.Client(timeout=12, trust_env=False, follow_redirects=False) as client:
+                response = client.request('DELETE', _local_ollama_url() + '/api/delete', json={'model': data.model})
+                response.raise_for_status()
+            remaining = ollama_json('GET', 'tags').get('models')
+            if not isinstance(remaining, list) or any(row.get('name') == data.model for row in remaining):
+                raise ValueError('Сервис пока не подтвердил удаление. Обнови список моделей.')
+        return {'removed': True}
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (httpx.HTTPError, OSError, TypeError, AttributeError) as exc:
+        raise HTTPException(503, 'Не удалось подтвердить удаление модели. Проверь подключение и обнови каталог.') from exc
+
+
 @router.get('/catalog')
 def catalog_list(context: int = 4096):
     try:

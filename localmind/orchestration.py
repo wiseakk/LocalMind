@@ -76,8 +76,24 @@ def validate_sequence(parts, conversation, assess):
     return None
 
 
+def new_window_intent(text):
+    from .agent import _all_app_aliases
+    from .intents import new_window_target, parse_app_intent
+
+    target = new_window_target(text)
+    if not target:
+        return None, None, None
+    app = parse_app_intent('Открой '+target, _all_app_aliases())
+    if not app:
+        return None, 'Не удалось однозначно определить приложение для нового окна.', None
+    return ToolIntent('apps.launch_new_instance', {'app_id': app.target}), None, Reference('application', app.target)
+
+
 def pc_intent(text, conversation, assessment):
     """Return (exact intent, clarification, reference); no adapter actions here."""
+    new_window = new_window_intent(text)
+    if new_window[0] or new_window[1]:
+        return new_window
     normalized = action_clause(text)
     # Full matching excludes quotes, negation, URLs, extra clauses and commands.
     normalized = re.sub(r'^(?:а\s+)?(?:теперь\s+)', '', normalized, flags=re.I)

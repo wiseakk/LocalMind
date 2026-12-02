@@ -13,7 +13,7 @@ test('light and dark themes cover dialogs, fields and rich text and survive relo
   await expect(page.locator('#voiceProfile option')).toHaveCount(2);
   await expect(page.locator('#voiceProfile')).toHaveValue('cpu-fast');
   expect(await page.evaluate(()=>localStorage.getItem('localmind.sttProfile.v1'))).toBe('balanced');
-  await page.locator('#settingsOpen').click();await page.locator('#tab-appearance').click();
+  await page.locator('#settingsOpen').click();await page.locator('#tab-advanced').click();await page.locator('#appearanceOpen').click();
   for(const theme of ['light','dark','light']){
     await page.locator('#theme').selectOption(theme);
     await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
@@ -26,7 +26,7 @@ test('light and dark themes cover dialogs, fields and rich text and survive relo
     await page.screenshot({path:`test-results/rc2-${theme}-settings.png`});
   }
   await page.reload();await expect(page.locator('html')).toHaveAttribute('data-theme','light');
-  await page.locator('#settingsOpen').click();await page.locator('#tab-appearance').click();
+  await page.locator('#settingsOpen').click();await page.locator('#tab-advanced').click();await page.locator('#appearanceOpen').click();
   await expect(page.locator('#theme')).toHaveValue('light');
 });
 

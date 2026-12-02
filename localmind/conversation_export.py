@@ -69,6 +69,19 @@ def encode(data, format, include_diagnostics, include_images):
             path = manifest[key].get('path')
             if path:
                 md.append(f'[Снимок {key}]({path})')
+    if manifest:
+        md.append('## Вложения')
+        txt.append('Вложения')
+        state_labels = {'unavailable': 'больше недоступно', 'excluded': 'копия не включена',
+                        'metadata_only': 'только метаданные'}
+        for key, entry in manifest.items():
+            path = entry.get('path')
+            if path:
+                md.append(f'- [Копия изображения {key}]({path})')
+            else:
+                description = state_labels.get(entry['status'], 'нет копии')
+                md.append(f'- `{key}` — {description}')
+                txt.append(f'{key} — {description}')
     if include_diagnostics and format in ('md', 'txt'):
         md.extend(('## Диагностика', '~~~json', json.dumps(rows, ensure_ascii=False, indent=2), '~~~'))
         txt.extend(('Диагностика', json.dumps(rows, ensure_ascii=False, indent=2)))

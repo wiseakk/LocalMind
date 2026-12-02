@@ -18,8 +18,18 @@
   const diagnostics=document.createElement('pre');diagnostics.className='expert-only';
   diagnosticButton.onclick=async()=>{try{diagnostics.textContent=JSON.stringify((await api('/diagnostics')).diagnostics,null,2);}catch(e){diagnostics.textContent=e.message;}};
   dialog.append(diagnosticButton,diagnostics);
-  let timer=null, pending=null, generation=0;
-  const visible=()=>dialog.open&&!document.hidden;
+  let timer=null, pending=null, generation=0, monitoring=false;
+  const visible=()=>!document.hidden&&(dialog.open||monitoring);
+  function badge(jobs){
+    const active=jobs.filter(job=>!job.dismissed&&activeStates.includes(job.status)).length;
+    $('downloadsOpen').dataset.activeCount=active?String(active):'';
+    $('downloadsOpen').setAttribute('aria-label',active?'Загрузки: '+active+' в работе':'Загрузки');
+    return active>0;
+  }
+  function track(){
+    monitoring=true;
+    void resumePolling();
+  }
 
   function stopPolling(){generation++;clearTimeout(timer);timer=null;}
   async function resumePolling(){
@@ -32,11 +42,7 @@
   function renderInto(root,jobs){
     root.replaceChildren();
     const visible=jobs.filter(job=>!job.dismissed);
-    if(root===list){
-      const active=visible.filter(job=>activeStates.includes(job.status)).length;
-      $('downloadsOpen').dataset.activeCount=active?String(active):'';
-      $('downloadsOpen').setAttribute('aria-label',active?'Загрузки: '+active+' в работе':'Загрузки');
-    }
+    if(root===list)badge(jobs);
     if(!visible.length)root.textContent='Загрузок пока нет. Выберите модель или подготовьте голос.';
     for(const job of visible.slice().reverse()){
       const card=document.createElement('article');card.className='model-card';card.dataset.downloadId=job.id;
@@ -118,12 +124,16 @@
     }finally{pending=null;}
   }
   async function load(){
-    try{return renderInto(list,(await api('')).jobs||[]);}
-    catch(e){list.textContent=e.message;return false;}
+    try{
+      const jobs=(await api('')).jobs||[];
+      const active=dialog.open?renderInto(list,jobs):badge(jobs);
+      if(!active)monitoring=false;
+      return active;
+    }catch(e){if(dialog.open)list.textContent=e.message;return false;}
   }
   function open(){if(!dialog.open)dialog.showModal();resumePolling();window.closeSidebar?.();}
   $('downloadsOpen').onclick=open;
-  dialog.addEventListener('close',()=>{stopPolling();$('downloadsOpen').focus();});
+  dialog.addEventListener('close',()=>{if(monitoring)void resumePolling();else stopPolling();$('downloadsOpen').focus();});
   document.addEventListener('visibilitychange',()=>{if(visible())resumePolling();else stopPolling();});
-  window.localmindDownloads={refresh,renderInto,open};
+  window.localmindDownloads={refresh,renderInto,open,track};
 })();

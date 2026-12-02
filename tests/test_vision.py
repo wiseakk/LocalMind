@@ -128,12 +128,29 @@ def test_capture_binds_exact_question_frame_and_single_execution(tmp_path, monke
         assert client.post('/api/chat', json={**turn, 'text': question}).status_code == 200
         assert client.post('/api/chat', json={**turn, 'request_id': str(uuid.uuid4()), 'text': question}).status_code == 409
         assert calls == [question]
+        from localmind import workspaces
+        projects = workspaces.Workspaces(tmp_path / 'workspaces')
+        root = tmp_path / 'synthetic-project'
+        root.mkdir()
+        (root / 'unrelated.py').write_text('def not_the_screen(): pass')
+        workspace_id = projects.grant(root)
+        monkeypatch.setattr(workspaces, 'manager', projects)
         for follow_up in ('Кратко объясни код на последнем скриншоте и приведи пример.', 'А как его исправить?'):
-            follow = client.post('/api/chat', json={'conversation_id': key, 'text': follow_up})
+            follow = client.post('/api/chat', json={'conversation_id': key, 'text': follow_up,
+                                                    'workspace_id': workspace_id})
             assert follow.json()['engine'] == 'ollama'
         assert calls[-2:] == ['Кратко объясни код на последнем скриншоте и приведи пример.', 'А как его исправить?']
         compare = client.post('/api/chat', json={'conversation_id': key, 'text': 'Что изменилось?'})
         assert compare.json()['vision_intent']['mode'] == 'compare'
+        active_rows = memory.read(key, include_session=True)['messages']
+        assert len(active_rows) == 6 and len({row['id'] for row in active_rows}) == 6
+        assert active_rows[-2]['content'] == 'А как его исправить?'
         assert not memory.read(key)['messages']
+        monkeypatch.setattr(server, '_screen_enabled', lambda: False)
+        blocked = client.post('/api/vision/capture', headers={'Origin': 'http://127.0.0.1'},
+                              json={'conversation_id': key, 'vision_request_id': str(uuid.uuid4()), 'question': question})
+        assert blocked.status_code == 403
+        refusal = client.post('/api/chat', json={'conversation_id': key, 'text': question})
+        assert refusal.json()['engine'] == 'screen-disabled' and 'vision_intent' not in refusal.json()
     finally:
         requests.close()

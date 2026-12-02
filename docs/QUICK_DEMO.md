@@ -18,3 +18,5 @@
 [Диагностика Linux](LINUX_INSTALL.md#диагностика) · [Windows](WINDOWS_INSTALL.md) · [Протокол проверок](DEVELOPMENT_EVIDENCE.md)
 
 [Приёмка настроек и Doctor](PRODUCT_UX_QA.md)
+
+[UX 3.0 и экспорт разговора](UX3_RECOVERY.md)

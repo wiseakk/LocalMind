@@ -46,7 +46,7 @@ test('motion controls suspend idle work, respect OS preference and retain readab
   await expect.poll(()=>page.evaluate(()=>localmindScene.stats().reduced)).toBe(true);
   await page.waitForTimeout(150);const frames=await page.evaluate(()=>localmindScene.stats().frames);await page.waitForTimeout(250);
   expect(await page.evaluate(()=>localmindScene.stats().frames)).toBe(frames);
-  await page.locator('#settingsOpen').click();await page.locator('#tab-appearance').click();await page.locator('#lowPerformance').check();
+  await page.locator('#settingsOpen').click();await page.locator('#tab-advanced').click();await page.locator('#appearanceOpen').click();await page.locator('#lowPerformance').check();
   expect(await page.evaluate(()=>localmindScene.stats().low)).toBe(true);await page.keyboard.press('Escape');
   await expect(page.locator('h1')).toBeVisible();await expect(page.locator('#message')).toBeInViewport();
 });
@@ -75,7 +75,7 @@ test('documents use local upload, extracted preview, acknowledgement and safe re
   await page.evaluate(()=>{document.querySelector('#speak').checked=false;});
   await page.locator('#message').fill('Describe the attachment');await page.locator('#send').click();await expect(page.locator('#send')).toBeEnabled();
   await expect(page.locator('.attachment')).toHaveCount(1);await expect(page.locator('.sent-attachment')).toHaveCount(1);
-  await page.locator('#settingsOpen').click();await page.locator('#tab-appearance').click();await page.locator('#showFilenames').check();await page.keyboard.press('Escape');
+  await page.locator('#settingsOpen').click();await page.locator('#tab-advanced').click();await page.locator('#appearanceOpen').click();await page.locator('#showFilenames').check();await page.keyboard.press('Escape');
   await expect(page.locator('.sent-attachment')).not.toContainText('<private>');
   expect(await page.evaluate(()=>localmindAttachments.contextIds())).toEqual([]);
   await page.evaluate(()=>{

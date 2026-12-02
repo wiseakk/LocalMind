@@ -73,7 +73,7 @@ async function setup(page,baseURL){
   return state;
 }
 async function ready(page){
-  await page.goto('/');await expect(page.locator('#status')).toContainText('\u043f\u043e\u0434\u043a\u043b\u044e\u0447');
+  await page.goto('/');await expect(page.locator('#status')).toContainText('Готов к работе');
   await page.evaluate(()=>{document.querySelector('#speak').checked=false;});
 }
 async function send(page,text){await page.locator('#message').fill(text);await page.locator('#send').click();await expect(page.locator('#send')).toBeEnabled();await expect(page.locator('.rendered-message').last()).toHaveText('Local response: '+text);}
@@ -93,7 +93,7 @@ test('history switches messages and drafts, renames, deletes and never replays r
   const first=page.locator('.history-entry').filter({hasText:'First orbit'});await first.locator('.text-button').first().click();
   await page.locator('#renameInput').fill('Research notebook');await page.locator('#renameForm button[type=submit]').click();await expect(page.locator('#conversationTitle')).toHaveText('Research notebook');
   await page.locator('.history-entry').filter({hasText:'Second orbit'}).locator('button').first().click();await expect(page.locator('#message')).toHaveValue('Draft two');
-  page.once('dialog',dialog=>dialog.accept());await page.locator('.history-entry').filter({hasText:'Research notebook'}).locator('.text-button').last().click();await expect(page.locator('.history-entry')).toHaveCount(1);
+  page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Удалить Research notebook',exact:true}).click();await expect(page.locator('.history-entry')).toHaveCount(1);
   expect(state.chat).toHaveLength(2);
 });
 
@@ -105,7 +105,7 @@ test('three server journals restore across UI reload and continue independently 
     await page.locator('#message').fill('Draft '+index);await page.evaluate(()=>saveConversation());
   }
   expect(await page.evaluate(key=>localStorage.getItem(key),HISTORY_KEY)).toBeNull();
-  await page.reload();await expect(page.locator('#status')).toContainText('\u043f\u043e\u0434\u043a\u043b\u044e\u0447');
+  await page.reload();await expect(page.locator('#status')).toContainText('Готов к работе');
   for(let index=1;index<=3;index++){
     await page.locator(`[data-conversation-id="${ids[index-1]}"]`).locator('button').first().click();
     await expect(page.locator('#message')).toHaveValue('Draft '+index);await expect(page.locator('#message')).toBeEditable();
