@@ -289,3 +289,5 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
   #settingsDialog .settings-tabs{flex:0 0 auto;flex-wrap:wrap;overflow:visible}
   #settingsDialog .settings-tabs #doctorOpen{width:auto}
 }
+.top-right{min-width:0}
+#model{max-inline-size:min(28vw,11rem);text-overflow:ellipsis;white-space:nowrap;overflow:hidden}

@@ -430,7 +430,8 @@ async function refresh() {
     window.localmindScene?.observeInfo(info);
     window.dispatchEvent(new CustomEvent('localmind-product-info',{detail:info}));
     $('status').textContent='Готов к работе'; $('connectionDot').classList.add('online');
-    $('mode').textContent=info.demo?'Демо устройств':''; $('mode').hidden=!info.demo;
+    $('mode').textContent=info.demo?'Демо':''; $('mode').hidden=!info.demo;
+    $('mode').title='Демонстрационный режим устройств'; $('mode').setAttribute('aria-label',$('mode').title);
     $('mode').classList.toggle('real',!info.demo);
     $('lampSuggestionCaption').textContent=info.demo?'Настольная лампа · DEMO / симуляция':'Настольная лампа · реальное устройство HA';
     $('demoNote').textContent=info.demo?'Симуляция — физические устройства не переключаются.':'REAL — запросы к разрешённым устройствам Home Assistant.';
