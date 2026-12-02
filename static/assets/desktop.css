@@ -268,7 +268,7 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 /* Compact settings preserve a fixed header while the selected section scrolls. */
 #settingsDialog{
   width:min(770px,calc(100vw - 24px));
-  height:auto;
+  height:fit-content;
   max-height:calc(100dvh - 24px);
   margin:auto;
   padding:clamp(16px,2.4vw,25px);
@@ -286,6 +286,6 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 #settingsDialog .access-setting{padding:.75rem 0}
 @media(max-width:560px){
   #settingsDialog .settings-layout{display:flex;flex-direction:column;gap:12px}
-  #settingsDialog .settings-tabs{flex:0 0 auto;overflow:visible}
+  #settingsDialog .settings-tabs{flex:0 0 auto;flex-wrap:wrap;overflow:visible}
   #settingsDialog .settings-tabs #doctorOpen{width:auto}
 }
