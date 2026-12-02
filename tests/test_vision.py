@@ -128,6 +128,12 @@ def test_capture_binds_exact_question_frame_and_single_execution(tmp_path, monke
         assert client.post('/api/chat', json={**turn, 'text': question}).status_code == 200
         assert client.post('/api/chat', json={**turn, 'request_id': str(uuid.uuid4()), 'text': question}).status_code == 409
         assert calls == [question]
+        for follow_up in ('Кратко объясни код на последнем скриншоте и приведи пример.', 'А как его исправить?'):
+            follow = client.post('/api/chat', json={'conversation_id': key, 'text': follow_up})
+            assert follow.json()['engine'] == 'ollama'
+        assert calls[-2:] == ['Кратко объясни код на последнем скриншоте и приведи пример.', 'А как его исправить?']
+        compare = client.post('/api/chat', json={'conversation_id': key, 'text': 'Что изменилось?'})
+        assert compare.json()['vision_intent']['mode'] == 'compare'
         assert not memory.read(key)['messages']
     finally:
         requests.close()

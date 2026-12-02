@@ -38,6 +38,20 @@ def screen_intent(text, *, has_frame=False):
     return None
 
 
+def visual_reference(text):
+    """Explicit source selection and common continuations of a visual turn."""
+    return bool(re.search(
+        r'(?:\b(?:на|по|с)\s+(?:(?:этом|этой|последн\w*)\s+)?'
+        r'(?:экран\w*|скриншот\w*|снимк\w*|картинк\w*|изображени\w*)\b'
+        r'|^(?:а\s+)?(?:как\s+(?:(?:его|е[её]|это)\s+)?исправить'
+        r'|объясни\s+подробнее|приведи\s+пример|почему\s+(?:так|это)))', text.strip(), re.I))
+
+
+def explicit_workspace(text):
+    return bool(re.search(r'\b(?:в|по|мо[её]м)\s+(?:(?:мо[её]м|этом|активном)\s+)?'
+                          r'(?:проект\w*|исходник\w*)\b', text, re.I))
+
+
 def available():
     runtime = os.environ.get('XDG_RUNTIME_DIR', '')
     return (sys.platform == 'linux' and Path(runtime).is_absolute()

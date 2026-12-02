@@ -48,8 +48,8 @@ async function checked(response) {
   }
   return response;
 }
-function bubble(text, who) {
-  const el = document.createElement('div'); el.className = 'bubble ' + who;
+function bubble(text, who, id=crypto.randomUUID()) {
+  const el = document.createElement('div'); el.className = 'bubble ' + who; el.dataset.messageId=id;
   if (who === 'assistant') {
     const label = document.createElement('div'); label.className = 'assistant-label';
     const mark=document.createElement('span');window.localmindIcon?.(mark,'constellation');label.append(mark,document.createTextNode('LOCALMIND'));
@@ -278,11 +278,16 @@ async function sendText(value, vision=null) {
   stopSpeech(); $('welcome').hidden = true; $('draftReview').hidden = true;
   window.localmindScene?.observeConversation(text,history);
   if(!currentConversation.messages.length&&currentConversation.title==='Новый разговор')currentConversation.title=text.slice(0,60)||'Вложения';
-  const userMessage=retry?.userMessage || vision?.userMessage || {role:'user',content:text};if(!retry&&!vision?.userMessage)currentConversation.messages.push(userMessage);
+  const userMessage=retry?.userMessage || vision?.userMessage || {id:crypto.randomUUID(),role:'user',content:text};if(!retry&&!vision?.userMessage)currentConversation.messages.push(userMessage);
   updateConversationTitle();
-  const userBubble=retry?.userBubble || vision?.userBubble || bubble(text, 'me'); $('message').value = '';
+  const userBubble=retry?.userBubble || vision?.userBubble || bubble(text, 'me',userMessage.id); $('message').value = '';
   const el=retry?.el || vision?.bubble || bubble('', 'assistant');
-  if(vision)el.querySelector('.rendered-message').replaceChildren();
+  if(vision){
+    userBubble.after(el);
+    el.querySelector('.rendered-message').replaceChildren();
+    const frame=window.localmindAttachments.screenThumbnail(vision.entry);
+    if(frame){userBubble.querySelector('.vision-frame')?.remove();frame.classList.add('vision-frame');userBubble.append(frame);}
+  }
   if(retry){const index=currentConversation.messages.indexOf(retry.errorMessage);if(index>=0)currentConversation.messages.splice(index,1);el.querySelector('.rendered-message').textContent='';}
   pending(el); state('Готовлю ответ…');
   // A retry after transport loss keeps this ID, so the server never repeats the action.
@@ -363,7 +368,9 @@ async function sendText(value, vision=null) {
     const raw = document.createElement('pre'); raw.textContent=JSON.stringify(finalValue,null,2);
     diagnostics.append(summary,meta,raw); el.append(diagnostics); if(!finalValue.private_workspace_turn)history.push({role:'user',content:text},{role:'assistant',content:finalValue.answer});
     if (history.length > 16) history.splice(0,history.length-16);
-    currentConversation.messages.push({role:'assistant',content:finalValue.answer,workspaceId:finalValue.workspace_id});
+    if(finalValue.message_ids?.user){userMessage.id=finalValue.message_ids.user;userBubble.dataset.messageId=userMessage.id;}
+    if(finalValue.message_ids?.assistant)el.dataset.messageId=finalValue.message_ids.assistant;
+    currentConversation.messages.push({id:el.dataset.messageId,role:'assistant',content:finalValue.answer,workspaceId:finalValue.workspace_id});
     currentConversation.retryTurn=null;
     currentConversation.serverId=conversationId;currentConversation.instance=serverInstance;
     currentConversation.updated_at=new Date().toISOString();
@@ -382,7 +389,7 @@ async function sendText(value, vision=null) {
     el.querySelector('.pending')?.remove();
     el.querySelector('.rendered-message').textContent=turn.cancelled?'Ответ прерван.':'Ответ недоступен: '+error.message;
     state(turn.cancelled?'Ответ прерван; выполненное действие не отменяется.':'Ошибка получения ответа. Проверьте состояние действия перед новой отправкой.');
-    const errorMessage={role:'assistant',content:el.querySelector('.rendered-message').textContent};currentConversation.messages.push(errorMessage);
+    const errorMessage={id:el.dataset.messageId,role:'assistant',content:el.querySelector('.rendered-message').textContent};currentConversation.messages.push(errorMessage);
     currentConversation.retryTurn=turn.cancelled||vision?null:{request,userMessage,userBubble,el,errorMessage,created:retry?.created || wallSentAt};
     if(vision)cancelVision(vision,turn.cancelled?'cancelled':'analysis_failed',true);
     else if(!$('message').value)$('message').value=text;
@@ -849,7 +856,7 @@ async function selectConversation(item,ownedTransaction=false){
     if(restored)window.localmindAttachments?.restore?.(restored.attachments||[],{conversation_id:item.serverId,server_instance:serverInstance},item.context.attachment_ids||[]);
     window.localmindScene?.observeConversation('',item.messages);
     $('thread').replaceChildren();
-    for(const message of item.messages){const el=bubble(message.content,message.role==='user'?'me':'assistant');if(message.role==='user')renderSentAttachments(el,message.attachments);}
+    for(const message of item.messages){const el=bubble(message.content,message.role==='user'?'me':'assistant',message.id);if(message.role==='user')renderSentAttachments(el,message.attachments);}
     $('welcome').hidden=item.messages.length>0;$('message').value=item.draft;applyContext(item);
     $('draftReview').hidden=!item.transcript;$('rawTranscript').textContent=item.transcript||'';
     updateConversationTitle();renderHistory();state('Готов к разговору');return true;
@@ -1035,26 +1042,39 @@ async function selectVision(p){
     }
   }finally{visionCaptureInFlight=false;}
 }
+function newVisionQuestion(question,mode){
+  const userMessage={id:crypto.randomUUID(),role:'user',content:question};
+  currentConversation.messages.push(userMessage);
+  const userBubble=bubble(question,'me',userMessage.id);
+  $('welcome').hidden=true;
+  openVision({question,mode,bubble:bubble('','assistant'),userBubble,userMessage});
+}
 function finishVision(p,el){
   p.phase='completed';el.dataset.visionState=p.phase;
   if(p.previousId&&p.previousId!==p.entry.serverId)window.localmindAttachments.removeFrame(p.previousId);
-  const canvas=window.localmindAttachments.screenThumbnail(p.entry);
-  if(canvas)el.append(canvas);
   visionButtons(el,[
-    ['Обновить снимок',()=>{if(p.owner===conversationId&&p.instance===serverInstance&&!busy)
-      openVision({question:p.question,mode:'refresh',bubble:bubble('', 'assistant')});}],
+    ['Обновить снимок',()=>{if(visionCurrent(p)&&!busy)newVisionQuestion(p.question,'refresh');}],
+    ['Проверить изменения',()=>{if(visionCurrent(p)&&!busy)newVisionQuestion('Что изменилось?','compare');}],
     ['Удалить снимок из контекста',()=>{
       if(p.owner!==conversationId||p.instance!==serverInstance)return;
-      window.localmindAttachments.removeFrame(p.entry.serverId);canvas?.remove();
+      window.localmindAttachments.removeFrame(p.entry.serverId);
+      p.userBubble?.querySelector('.vision-frame')?.remove();
     }],
   ]);
 }
 $('analyzeScreen')?.addEventListener('click',async()=>{
   if(busy||resetting||recording||voiceBusy)return;
+  const question=$('message').value.trim();
+  if(!question){
+    $('message').focus();
+    state('Напиши вопрос о снимке, например «Почему эта ошибка?», затем нажми «Анализ экрана».');
+    return;
+  }
   try{
     await window.localmindSession.ensure();
-    openVision({question:$('message').value.trim()||'Что видно на снимке экрана?',mode:'inspect',bubble:bubble('', 'assistant')});
-    void selectVision(pendingVision);
+    if(busy||resetting||recording||voiceBusy)return;
+    $('message').value='';
+    newVisionQuestion(question,'inspect');
   }catch(error){showError(error.message);}
 });
 $('visionAnalyze')?.addEventListener('click',()=>{

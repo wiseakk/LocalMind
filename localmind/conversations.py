@@ -39,6 +39,7 @@ class Conversation:
     file_results: tuple[str, ...] = ()
     screen_history: list = field(default_factory=list)
     screen_request: tuple | None = None
+    active_visual_context: tuple[str, str] | None = None
     workspace_anchor: tuple | None = None
     topic: str = ''
     facts: list = field(default_factory=list)
@@ -201,12 +202,15 @@ class ConversationStore:
                 raise ConversationError('Беседа удалена. Начните новый чат.')
             sequence = db.execute('SELECT COALESCE(MAX(sequence),-1)+1 FROM messages WHERE conversation_id=?',
                                   (conversation.id,)).fetchone()[0]
+            message_ids = {}
             for offset, (role, content) in enumerate((('user', text), ('assistant', answer))):
+                message_ids[role] = secrets.token_hex(16)
                 db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?)',
-                           (secrets.token_hex(16), conversation.id, sequence + offset, role, content, now))
+                           (message_ids[role], conversation.id, sequence + offset, role, content, now))
             db.execute('UPDATE conversations SET title=?,updated_at=?,topic=?,draft=?,context=?,attachments=? WHERE id=?',
                        (title, now, topic, data['draft'], json.dumps(data['context'], ensure_ascii=False),
                         json.dumps(data['attachments'], ensure_ascii=False), conversation.id))
+        final['message_ids'] = message_ids
         conversation.title, conversation.updated_at = title, now
         conversation.draft = data['draft']
         conversation._saved_state = state
@@ -315,6 +319,7 @@ class ConversationStore:
             conversation.references.clear()
             conversation.file_results = ()
             conversation.screen_history.clear()
+            conversation.active_visual_context = None
             conversation.screen_request = None
             conversation.workspace_anchor = None
             conversation.facts.clear()

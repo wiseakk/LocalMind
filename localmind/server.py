@@ -368,22 +368,41 @@ def _entry(data: ChatRequest):
         # used to establish memory, permissions, targets or outcomes.
         conversation = conversations.acquire(data.conversation_id or conversations.create())
         try:
-            conversation.context = {'local_retrieval': data.local_retrieval,
-                                    'attachment_ids': list(data.attachment_ids)}
-            context = document_context(conversation, data.attachment_ids, query=data.text,
-                max_characters=max(256, (generation.context_tokens - generation.response_tokens - 1200) * 2))
-            from .vision import screen_intent
-            screen_sources = [source for source in context if source.get('ephemeral')]
+            from .attachments import ImageAttachment
+            from .vision import explicit_workspace, screen_intent, visual_reference
+            from .intents import command_negated
+
+            active = conversation.active_visual_context
+            active_image = conversation.attachments.get(active[0]) if active else None
+            if active and (not active_image or active_image.expires_at <= time.time()):
+                conversation.active_visual_context = active = None
+                conversation.screen_history.clear()
+            explicit_project = explicit_workspace(data.text)
+            visual_turn = bool(active and visual_reference(data.text) and not command_negated(data.text))
             pending_mode = None
+            attachment_ids = list(data.attachment_ids)
             if data.vision_request_id:
                 bound = conversation.screen_request
                 if (bound is None or bound[:2] != (data.vision_request_id, data.text)
-                        or bound[2] not in data.attachment_ids or bound[3]):
+                        or bound[2] not in attachment_ids or bound[3]):
                     raise AttachmentError('Запрос снимка устарел или уже был отправлен на анализ.')
                 conversation.screen_request = (*bound[:3], True)
-            elif not any(source.get('kind') == 'image' and not source.get('ephemeral') for source in context):
-                pending_mode = screen_intent(data.text, has_frame=bool(screen_sources))
-
+                visual_turn = True
+            else:
+                pending_mode = screen_intent(data.text, has_frame=bool(active))
+                if pending_mode == 'inspect' and visual_turn and not re.match(r'^\s*(?:посмотри|взгляни)\b', data.text, re.I):
+                    pending_mode = None
+                if any(isinstance(conversation.attachments.get(key), ImageAttachment)
+                       and not getattr(conversation.attachments.get(key), 'ephemeral', False) for key in attachment_ids):
+                    pending_mode = None
+                attachment_ids = [key for key in attachment_ids
+                                  if not getattr(conversation.attachments.get(key), 'ephemeral', False)]
+                if visual_turn and not pending_mode:
+                    attachment_ids = [active[0]] if not explicit_project else [*attachment_ids[:7], active[0]]
+            conversation.context = {'local_retrieval': data.local_retrieval, 'attachment_ids': attachment_ids}
+            context = document_context(conversation, attachment_ids, query=data.text,
+                max_characters=max(256, (generation.context_tokens - generation.response_tokens - 1200) * 2))
+            screen_sources = [source for source in context if source.get('ephemeral')]
             ws_id = data.workspace_id
             saved_anchor = conversation.workspace_anchor
             if saved_anchor and saved_anchor[0] != ws_id:
@@ -392,7 +411,8 @@ def _entry(data: ChatRequest):
             open_workspace_source = bool(anchor and re.fullmatch(r'открой\s+(?:этот|тот)\s+файл[.!?]*',
                                                               data.text.strip(), re.I))
             project_turn = bool(ws_id and not pending_mode and
-                                (open_workspace_source or is_project_question(data.text, bool(anchor))))
+                                (explicit_project if visual_turn else
+                                 (open_workspace_source or is_project_question(data.text, bool(anchor)))))
             private = bool(screen_sources) or project_turn
             if not private and not pending_mode:
                 conversation.draft = data.text
@@ -424,6 +444,8 @@ def _entry(data: ChatRequest):
             prepared.initial.update(output_channels(prepared.initial['answer'], prepared.initial['action_results'], prepared.initial.get('speech_text')))
             def finish(final):
                 try:
+                    if data.vision_request_id and (final or {}).get('engine') in ('ollama', 'workspace') and not final.get('cancelled'):
+                        conversation.active_visual_context = (bound[2], data.text)
                     if project_turn:
                         sources = (final or {}).get('workspace_sources') or []
                         if sources and (not anchor or is_project_question(data.text)):
@@ -531,7 +553,8 @@ def vision_capture(data: ScreenCaptureRequest, request: Request,
         image = replace(capture(), ephemeral=True, expires_at=time.time() + 1800)
         conversation = conversations.acquire(data.conversation_id)
         for key, old in list(conversation.attachments.items()):
-            if getattr(old, 'ephemeral', False) and key != data.keep_attachment_id:
+            if (getattr(old, 'ephemeral', False) and key != data.keep_attachment_id
+                    and (not conversation.active_visual_context or key != conversation.active_visual_context[0])):
                 conversation.attachments.pop(key)
         add_document(conversation, image)
         conversation.screen_request = (data.vision_request_id, data.question, image.id, False)
@@ -556,7 +579,9 @@ def remove_attachment(data: AttachmentRemoveRequest, x_localmind_key: Annotated[
         if getattr(removed, 'ephemeral', False):
             if conversation.screen_request and conversation.screen_request[2] == removed.id:
                 conversation.screen_request = None
-            if not any(getattr(doc, 'ephemeral', False) for doc in conversation.attachments.values()):
+            if (conversation.active_visual_context and conversation.active_visual_context[0] == removed.id
+                    or not any(getattr(doc, 'ephemeral', False) for doc in conversation.attachments.values())):
+                conversation.active_visual_context = None
                 conversation.screen_history.clear()
         return {'ok': True}
     except ConversationError as exc:
