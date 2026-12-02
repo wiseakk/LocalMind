@@ -429,8 +429,8 @@ async function refresh() {
     if(!historyLoaded)await loadConversations();
     window.localmindScene?.observeInfo(info);
     window.dispatchEvent(new CustomEvent('localmind-product-info',{detail:info}));
-    $('status').textContent='Готов к работе'; $('connectionDot').classList.add('online'); $('model').textContent=window.localmindModels?.lastModel || 'Модель ещё не использовалась';
-    $('mode').textContent=info.demo?'Демо':''; $('mode').hidden=!info.demo;
+    $('status').textContent='Готов к работе'; $('connectionDot').classList.add('online');
+    $('mode').textContent=info.demo?'Демо устройств':''; $('mode').hidden=!info.demo;
     $('mode').classList.toggle('real',!info.demo);
     $('lampSuggestionCaption').textContent=info.demo?'Настольная лампа · DEMO / симуляция':'Настольная лампа · реальное устройство HA';
     $('demoNote').textContent=info.demo?'Симуляция — физические устройства не переключаются.':'REAL — запросы к разрешённым устройствам Home Assistant.';

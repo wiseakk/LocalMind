@@ -5,6 +5,16 @@
   const unknown = value => value ?? 'неизвестно';
   let activeSelection = '';
   const bytes = value => typeof value === 'number' ? `${(value / 1073741824).toFixed(2)} GiB` : 'неизвестно';
+  let modelRows=[];
+  function renderModelBadge(){
+    const badge=$('model'), id=badge.dataset.modelId;
+    const row=modelRows.find(item=>item.name===id);
+    const family=row?.details?.family;
+    badge.textContent=!id?'Модель':family
+      ?family.replace(/^gemma(\d)/i,'Gemma $1').replace(/^qwen(\d)/i,'Qwen $1')
+      :'Локальная модель';
+    badge.title=id?'Параметры модели ассистента':'Выбрать модель ассистента';
+  }
   async function api(path, body) {
     const response = await fetch('/api/models' + path, {method: body ? 'POST' : 'GET',
       headers: {'Content-Type': 'application/json', 'X-LocalMind-Key': $('key').value},
@@ -15,7 +25,8 @@
   }
   function observe(data) {
     window.localmindModels.lastModel = data.actual_model || (data.metrics || String(data.engine).startsWith('ollama') ? 'Фактическая модель неизвестна' : 'Модель не использовалась');
-    $('model').textContent = window.localmindModels.lastModel;
+    $('model').dataset.modelId=data.actual_model||'';
+    renderModelBadge();
     const m = data.metrics || {};
     $('modelTelemetry').textContent = `Последний ответ: ${window.localmindModels.lastModel}\n` +
       `Токенов/с: ${unknown(m.tokens_per_second)} · загрузка: ${unknown(m.load_ms)} мс\n` +
@@ -24,6 +35,8 @@
   async function refresh() {
     try {
       const data = await api(''), select = $('modelSelect');
+      modelRows=data.models||[];
+      renderModelBadge();
       select.replaceChildren();
       for (const row of data.models || []) {
         const option = document.createElement('option'); option.value = row.name;

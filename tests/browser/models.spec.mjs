@@ -29,7 +29,7 @@ test('model selection is explicit, identity is authoritative, catalog never star
   await page.locator('#settingsOpen').click();await page.locator('#modelPreference').selectOption('manual');await expect(page.locator('#modelStatus')).toContainText('fixture:4b');
   expect(calls.filter(c=>c.path.includes('catalog')||c.path.includes('/hub/'))).toHaveLength(0);
   await page.locator('#modelSelect').selectOption('fixture:8b');
-  await expect(page.locator('#model')).not.toHaveText('fixture:8b');
+  await expect(page.locator('#model')).not.toHaveAttribute('data-model-id','fixture:8b');
   expect(calls.filter(c=>c.path==='/api/models/select')).toHaveLength(0);
   await page.locator('#activateModel').click();await expect(page.locator('#modelStatus')).toContainText('fixture:8b');
   await page.locator('#catalogOpen').click();await expect(page.locator('#catalogModels')).toContainText('<script>unsafe</script>');
@@ -37,6 +37,7 @@ test('model selection is explicit, identity is authoritative, catalog never star
   expect(calls.filter(c=>c.path==='/api/models/downloads'&&c.body)).toHaveLength(0);
   await page.keyboard.press('Escape');
   await page.locator('#message').fill('Привет');await page.locator('#send').click();
-  await expect(page.locator('#model')).toHaveText('response:actual');
+  await expect(page.locator('#model')).toHaveAttribute('data-model-id','response:actual');
+  await expect(page.locator('#model')).toHaveText('Локальная модель');
   expect(calls.find(c=>c.path==='/api/chat/stream').body.model).toBeNull();expect(outside).toEqual([]);
 });

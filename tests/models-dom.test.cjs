@@ -39,7 +39,7 @@ const html=fs.readFileSync('static/index.html','utf8');
     assert.equal(submitted.fingerprint,'a'.repeat(64));
     assert.equal(submitted.acknowledge_unknown_disk,true);assert.equal(d.querySelector('#modelSelect').value,'local:4b');
     w.localmindModels.observe({actual_model:'actual:8b',metrics:{tokens_per_second:12},latency_ms:10});
-    assert.equal(d.querySelector('#model').textContent,'actual:8b');
+    assert.equal(d.querySelector('#model').dataset.modelId,'actual:8b');
     w.localmindModels.observe({engine:'rules'});assert.match(d.querySelector('#modelTelemetry').textContent,/не использовалась/);
     d.querySelector('#testModels').click();await tick();await tick();
     assert.equal(calls.filter(c=>c.url==='/api/models/benchmarks').at(-1).body.models[0],'local:4b');
