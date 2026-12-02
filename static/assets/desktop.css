@@ -312,3 +312,6 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 #homeSpeakSlot input{width:18px;height:18px}
 #connectionWarning{position:absolute;z-index:3;inset-inline-end:1rem;margin-top:.4rem;background:var(--panel);border:1px solid var(--line);border-radius:.6rem;padding:.2rem .4rem}
 #connectionWarning #connectionDetails,#connectionWarning #status{display:inline-flex}
+.catalog-entry,.installed-model,.doctor-result{border-bottom:1px solid var(--line);padding:.85rem 0}
+#settingsDialog .installed-model{border-width:0 0 1px;border-radius:0;padding:.65rem 0;margin:0}
+.catalog-entry h4,.catalog-entry p,.installed-model p,.doctor-result p{margin:.25rem 0}

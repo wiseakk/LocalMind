@@ -21,7 +21,7 @@
   const show=event=>{
     if(!$('settingsDialog').open)$('settingsOpen').click();
     window.localmindSettingsOpener=event?.currentTarget||$('modelsOpen');
-    $('tab-model').click();window.localmindModels?.refresh();window.closeSidebar?.();
+    $('homeModelOpen').click();window.localmindModels?.refresh();window.closeSidebar?.();
   };
   $('modelsOpen').addEventListener('click',show);
   $('model').addEventListener('click',show);

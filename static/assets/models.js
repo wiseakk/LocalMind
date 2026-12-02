@@ -128,20 +128,28 @@
   });
   window.localmindModels = {refresh, observe, api, bytes};
 
+  const installed=$('installedModels');
+  const installedHeading=document.createElement('h3');
+  installedHeading.textContent='Установленные';
+  $('catalogOpen').before(installedHeading,installed);
+
   // Discovery is intentional: no Hub/registry request on app startup.
   const root = document.createElement('section'); root.className = 'side-section'; root.id='modelCatalog'; root.hidden=true;
   $('sessionControls').before(root);
   $('catalogOpen').setAttribute('aria-expanded','false');
-  $('catalogOpen').onclick=()=>{
-    root.hidden=!root.hidden;
-    $('catalogOpen').setAttribute('aria-expanded',String(!root.hidden));
-    if(!root.hidden){root.scrollIntoView?.({block:'nearest'});registry.click();}
-  };
+  function openCatalog(){
+    if(!root.hidden)return;
+    root.hidden=false;
+    $('catalogOpen').setAttribute('aria-expanded','true');
+    registry.click();
+  }
+  $('catalogOpen').onclick=openCatalog;
+  $('homeModelOpen')?.addEventListener('click',openCatalog);
   const title = document.createElement('h3'); title.textContent = 'Доступные модели';
   const notice = document.createElement('p'); notice.className = 'mini expert-only';
   notice.textContent = 'Поиск и просмотр HF обращаются к Hugging Face. Файлы загружает только локальный Ollama по вашей кнопке. Закрытые/gated модели недоступны. После установки активная модель не меняется.';
   const registry = document.createElement('button'); registry.className = 'secondary';
-  registry.textContent = 'Ollama Registry'; registry.id = 'openRegistry';
+  registry.textContent = 'Обновить список'; registry.id = 'openRegistry';
   const query = document.createElement('input'); query.placeholder = 'Hugging Face: название GGUF';
   query.classList.add('expert-only');query.maxLength = 100; query.setAttribute('aria-label', 'Поиск GGUF на Hugging Face'); query.id = 'hubQuery';
   const search = document.createElement('button'); search.textContent = 'Искать HF'; search.className = 'secondary expert-only'; search.id = 'searchHub';
@@ -157,11 +165,14 @@
     const recommended=rows.find(row=>row.recommended)||rows.find(row=>row.compatibility!=='blocked');
     const visibleRows=rows;
     for (const row of visibleRows) {
-      const card = document.createElement('article'); card.className = 'model-card';
+      const card = document.createElement('article'); card.className = 'catalog-entry';
+      const alreadyInstalled=modelRows.some(model=>model.name===row.id);
       const cardSummary=document.createElement('p');cardSummary.textContent=bytes(row.size)+(row.size_is_estimate?' (оценка)':'')+' · '+
         (row===recommended?'Рекомендуемый вариант · ':'')+
         (row.compatibility==='blocked'?'Не подходит: '+row.warning:'Совместимость предварительная');card.append(cardSummary);
       const heading = document.createElement('h4'); heading.textContent = row.name;
+      const description=document.createElement('p');description.className='mini';
+      description.textContent=row.description||(alreadyInstalled?'Эта модель уже установлена.':'Локальная модель для разговора.');
       const source = document.createElement('p'); source.className = 'mini';
       // Server constructs source URLs; rendering as text keeps metadata inert.
       source.textContent = `Издатель: ${row.publisher} · Лицензия: ${row.license || 'неизвестно'}`;
@@ -184,7 +195,12 @@
       diskConsent.append(diskAccept, document.createTextNode('Место на диске неизвестно. Разрешаю начать загрузку'));
       const diskNote=document.createElement('p');diskNote.className='mini';
       diskNote.textContent=!row.size?'Размер модели неизвестен. Обновите карточку или выберите другой вариант.':row.disk?.free==null?'Место на диске сервиса Ollama не подтверждено. Для загрузки потребуется явное согласие.':'Свободно '+bytes(row.disk.free)+' · требуется около '+bytes(row.size*1.1+1073741824);
-      const pull = document.createElement('button'); pull.className = 'secondary'; pull.textContent = 'Установить';
+      const prepare=document.createElement('button');prepare.type='button';prepare.className='secondary';
+      prepare.textContent='Установить';
+      prepare.disabled=row.compatibility==='blocked'||!row.size;
+      const review=document.createElement('div');review.hidden=true;
+      prepare.onclick=()=>{review.hidden=!review.hidden;};
+      const pull = document.createElement('button'); pull.className = 'secondary'; pull.textContent = 'Подтвердить загрузку';
       const updatePull=()=>{pull.disabled=row.compatibility==='blocked'||!row.size||!accept.checked||(row.disk?.free==null&&!diskAccept.checked);};
       accept.onchange=diskAccept.onchange=updatePull; updatePull();
       pull.addEventListener('click', async () => {
@@ -193,13 +209,18 @@
           await api('/downloads', {source: row.source, identity: row.id, quantization: row.quantization,
             context: Number($('contextTokens').value), accept_license: accept.checked,
             acknowledge_unknown_disk: diskAccept.checked, fingerprint: row.fingerprint});
-          status.textContent = 'Загрузка начата. Активная модель сохранена.'; await resumePolling();window.localmindDownloads?.track?.();window.localmindDownloads?.open();
+          status.textContent = 'Загрузка начата. Активная модель сохранена.'; await resumePolling();window.localmindDownloads?.track?.();
         } catch (error) { status.textContent = error.message; }
         finally { updatePull(); }
       });
-      card.append(heading, source, imageSupport, info, consent, diskNote);
-      if(row.disk?.free==null&&row.size>0)card.append(diskConsent);
-      card.append(pull);output.append(card);
+      card.prepend(heading,description);
+      card.append(imageSupport,info);
+      if(!alreadyInstalled){
+        review.append(source,consent,diskNote);
+        if(row.disk?.free==null&&row.size>0)review.append(diskConsent);
+        review.append(pull);card.append(prepare,review);
+      }
+      output.append(card);
     }
   }
   async function loadJobs() {
@@ -209,7 +230,7 @@
     } catch (e) { status.textContent = e.message; return false; }
   }
   registry.addEventListener('click', async () => {
-    try { status.textContent = 'Читаем curated-каталог…'; cards((await api('/catalog?context=' + $('contextTokens').value)).models); status.textContent = 'Совместимость до локальной проверки — оценка.'; }
+    try { status.textContent = 'Загружаем список…'; const {models}=await api('/catalog?context=' + $('contextTokens').value); status.textContent=''; cards(models||[]); }
     catch (e) { status.textContent = e.message; }
   });
   search.addEventListener('click', async () => {
@@ -296,7 +317,8 @@
         placementNotice.textContent = 'Размещение моделей различается или неизвестно. Скорость не устанавливает победителя; учитывайте CPU/GPU и другие workloads.'; results.append(placementNotice);
       }
       for (const model of job.models || []) {
-        const card = document.createElement('article'); card.className = 'model-card';
+        const card = document.createElement('article'); card.className = 'catalog-entry';
+      const alreadyInstalled=modelRows.some(model=>model.name===row.id);
 
         const title = document.createElement('h4'); title.textContent = model.requested_model;
         const details = document.createElement('pre'); details.className = 'mini';
