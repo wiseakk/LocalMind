@@ -148,7 +148,7 @@ for(const text of ['', 'What is in this image?'])test(`PNG sent thumbnail clears
 
 test('product navigation dialogs retain keyboard focus and keep the chat draft',async({page})=>{
   await ready(page);await page.locator('#message').fill('Keep this draft');
-  for(const [opener,dialog] of [['#settingsOpen','#settingsDialog'],['#modelsOpen','#settingsDialog'],['#downloadsOpen','#downloadsDialog'],['#devicesOpen','#devicesDialog']]){
+  for(const [opener,dialog] of [['#settingsOpen','#settingsDialog'],['#downloadsOpen','#downloadsDialog'],['#devicesOpen','#devicesDialog']]){
     await openRail(page,opener);await expect(page.locator(dialog)).toBeVisible();
     for(let i=0;i<12;i++)await page.keyboard.press('Tab');expect(await page.locator(dialog).evaluate(el=>el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Escape');await expect(page.locator(dialog)).not.toBeVisible();await expect(page.locator(opener)).toBeFocused();

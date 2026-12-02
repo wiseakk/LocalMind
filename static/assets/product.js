@@ -5,7 +5,7 @@
   document.documentElement.dataset.expert='false';
   window.localmindScene?.setVisible(false);
   const advanced=$('settings-advanced');
-  for(const id of ['modelTelemetry','diagnostics','diagnosticResult','technical','key','modelCatalog','modelBenchmark']){
+  for(const id of ['modelTelemetry','diagnostics','diagnosticResult','technical','key','modelBenchmark']){
     const item=$(id);if(!item)continue;
     if(id==='key'){
       const label=document.querySelector('label[for="key"]');if(label){label.classList.add('expert-only');advanced.append(label);}

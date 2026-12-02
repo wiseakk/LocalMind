@@ -26,15 +26,13 @@ test('model selection is explicit, identity is authoritative, catalog never star
   });
   await page.goto('/');await expect(page.locator('#status')).toContainText('Готов к работе');
   if(await page.locator('#sidebarToggle').isVisible())await page.locator('#sidebarToggle').click();
-  await page.locator('#modelsOpen').click();await page.locator('#modelPreference').selectOption('manual');await expect(page.locator('#modelStatus')).toContainText('fixture:4b');
+  await page.locator('#settingsOpen').click();await page.locator('#modelPreference').selectOption('manual');await expect(page.locator('#modelStatus')).toContainText('fixture:4b');
   expect(calls.filter(c=>c.path.includes('catalog')||c.path.includes('/hub/'))).toHaveLength(0);
   await page.locator('#modelSelect').selectOption('fixture:8b');
   await expect(page.locator('#model')).not.toHaveText('fixture:8b');
   expect(calls.filter(c=>c.path==='/api/models/select')).toHaveLength(0);
   await page.locator('#activateModel').click();await expect(page.locator('#modelStatus')).toContainText('fixture:8b');
-  await page.locator('#tab-advanced').click();
-  await page.locator('#expertMode').check();
-  await page.locator('#openRegistry').click();await expect(page.locator('#catalogModels')).toContainText('<script>unsafe</script>');
+  await page.locator('#catalogOpen').click();await expect(page.locator('#catalogModels')).toContainText('<script>unsafe</script>');
   await expect(page.locator('#catalogModels script')).toHaveCount(0);
   expect(calls.filter(c=>c.path==='/api/models/downloads'&&c.body)).toHaveLength(0);
   await page.keyboard.press('Escape');

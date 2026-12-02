@@ -20,7 +20,7 @@
   dialog.append(diagnosticButton,diagnostics);
   let timer=null, pending=null, generation=0;
   const visible=()=>dialog.open&&!document.hidden;
-  const activeStatus=status=>['queued','starting','downloading','verifying','cancelling'].includes(status);
+
   function stopPolling(){generation++;clearTimeout(timer);timer=null;}
   async function resumePolling(){
     stopPolling();const current=generation;
@@ -32,24 +32,33 @@
   function renderInto(root,jobs){
     root.replaceChildren();
     const visible=jobs.filter(job=>!job.dismissed);
+    if(root===list){
+      const active=visible.filter(job=>activeStates.includes(job.status)).length;
+      $('downloadsOpen').dataset.activeCount=active?String(active):'';
+      $('downloadsOpen').setAttribute('aria-label',active?'Загрузки: '+active+' в работе':'Загрузки');
+    }
     if(!visible.length)root.textContent='Загрузок пока нет. Выберите модель или подготовьте голос.';
     for(const job of visible.slice().reverse()){
       const card=document.createElement('article');card.className='model-card';card.dataset.downloadId=job.id;
       const title=document.createElement('h3');title.textContent=job.display_name||job.model;
       if(job.model==='localmind-offline:1.0'&&!job.display_name)title.textContent='Лёгкая резервная/тестовая модель · Qwen 2.5 0.5B';
       const text=document.createElement('p');text.textContent=(job.phase==='voice_runtime'&&activeStates.includes(job.status)?'Устанавливаем библиотеки голоса':names[job.status]||'Состояние неизвестно')+(job.error?' · '+job.error:'');
-      const destination=document.createElement('p');destination.className='mini';destination.textContent='Куда: '+(job.destination||'хранилище Ollama · расположение не подтверждено');
+      const destination=document.createElement('p');destination.className='mini expert-only';destination.textContent='Куда: '+(job.destination||'хранилище Ollama · расположение не подтверждено');
       const progress=document.createElement('progress');progress.setAttribute('aria-label','Подготовлено байтов модели');
       if(job.total>0){progress.max=job.total;progress.value=Math.min(job.completed||0,job.total);}
       if(job.total_source)progress.title=job.total_source;
       const amount=document.createElement('p');amount.className='mini';amount.textContent=size(job.completed||0)+' / '+size(job.total);
+      if(job.total>0&&activeStates.includes(job.status))amount.textContent+=' · осталось '+size(Math.max(0,job.total-(job.completed||0)));
       if(job.total>0)amount.textContent+=' · '+Math.floor(100*Math.min(job.completed||0,job.total)/job.total)+'%';
       const recent=job.updated_at&&Date.now()/1000-job.updated_at<5;
       if(job.status==='downloading'&&recent&&job.bytes_per_second>0){
         amount.textContent+=' · '+size(job.bytes_per_second)+'/с';
         if(Number.isFinite(job.eta_seconds)&&job.eta_seconds>=0)amount.textContent+=' · около '+Math.ceil(job.eta_seconds)+' с'+(job.kind==='llm'?' по известным слоям':'');
       }
-      card.append(title,text,destination,progress,amount);
+      card.dataset.status=job.status;
+      card.append(title,text,destination);
+      if(activeStates.includes(job.status))card.append(progress,amount);
+      else if(job.status==='failed'||job.status==='interrupted')card.append(amount);
       const sources={huggingface:'Hugging Face',yandex:'Яндекс Диск',direct_https:'HTTPS-зеркало',local:'Локальный импорт'};
       if(sources[job.asr_source]){
         const source=document.createElement('p');source.className='mini';
@@ -60,6 +69,10 @@
         const button=document.createElement('button');button.className='secondary';button.textContent=label;
         button.onclick=async()=>{button.disabled=true;try{await api('/'+encodeURIComponent(job.id)+'/'+path,{});await resumePolling();window.dispatchEvent(new CustomEvent('localmind-downloads-changed'));}catch(e){text.textContent=e.message;button.disabled=false;}};
         card.append(button);return button;
+      }
+      if(job.status==='failed'){
+        const help=document.createElement('button');help.type='button';help.className='text-button';help.textContent='Проверить проблему';
+        help.onclick=()=>{dialog.close();window.localmindDoctor?.open();};card.append(help);
       }
       if(active)action('Отменить','cancel').disabled=job.status==='cancelling';
       else{

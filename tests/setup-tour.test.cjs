@@ -39,7 +39,7 @@ function initial(){return {onboarding:{completed:false},tour:{completed:false,sk
     c.d.querySelector('#setupNext').click();await pause();
     assert.equal(state.onboarding.completed,true);assert.equal(c.d.querySelector('#setupDialog').open,false);
     assert.equal(c.d.querySelector('#tourPopover').hidden,false);
-    c.d.querySelector('#tourPopover .text-button').click();await pause();assert.equal(state.tour.skipped,true);
+    [...c.d.querySelectorAll('#tourPopover .text-button')].find(button=>button.textContent==='Больше не показывать').click();await pause();assert.equal(state.tour.skipped,true);
   }finally{c.w.close();}
   state.voice=[];state.model_storage={choice_required:true};c=setup(state);
   try{

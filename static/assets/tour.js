@@ -2,17 +2,18 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id);
-  const stops=[['form','Чат и микрофон','Напишите сообщение или нажмите микрофон. Расшифровку можно исправить до отправки.'],
-    ['historyList','Ваши беседы','Здесь сохраняются отдельные разговоры. Выберите беседу, чтобы продолжить её.'],
-    ['downloadsOpen','Модели и загрузки','Голос и распознавание можно готовить параллельно. У каждой задачи свой прогресс, отмена и повтор.'],
-    ['settingsOpen','Настройки','Оформление, голос и доступ к компьютеру собраны здесь. Расширенные права включаются только с вашего согласия.']];
+  const stops=[['form','Чат и микрофон','Напиши сообщение или нажми микрофон. Расшифровку можно проверить перед отправкой.'],
+    ['historyList','Разговоры','Выбери беседу, чтобы продолжить её. В меню «Ещё» есть экспорт. Для вопроса по экрану напиши вопрос и нажми «Анализ экрана».'],
+    ['model','Модель и голос','Нажми здесь, чтобы выбрать модель. Микрофон и озвучка находятся в соседнем разделе «Голос».'],
+    ['settingsOpen','Разрешения и помощь','В настройках можно выбрать права на приложения, папки, экран и проекты. «Проверить работу LocalMind» открывает диагностику.']];
   const box=document.createElement('section');box.id='tourPopover';box.className='tour-popover';box.hidden=true;box.setAttribute('role','dialog');box.setAttribute('aria-labelledby','tourTitle');
   const counter=document.createElement('p');counter.className='mini';const title=document.createElement('h2');title.id='tourTitle';const text=document.createElement('p');
   const actions=document.createElement('div');actions.className='setup-actions';
   const skip=document.createElement('button');skip.className='text-button';skip.textContent='Пропустить';
+  const never=document.createElement('button');never.className='text-button';never.textContent='Больше не показывать';
   const next=document.createElement('button');next.className='secondary';
   const error=document.createElement('p');error.setAttribute('role','alert');
-  actions.append(skip,next);box.append(counter,title,text,error,actions);document.body.append(box);
+  actions.append(skip,never,next);box.append(counter,title,text,error,actions);document.body.append(box);
   let index=-1,anchor=null,opener=null,writing=false;
   function clear(){anchor?.classList.remove('tour-target');anchor=null;}
   function position(){
@@ -33,17 +34,17 @@
     next.focus();
   }
   async function finish(completed){
-    if(writing)return;writing=true;next.disabled=skip.disabled=true;
+    if(writing)return;writing=true;next.disabled=skip.disabled=never.disabled=true;
     try{
       const r=await fetch('/api/setup/tour',{method:'POST',headers:{'Content-Type':'application/json','X-LocalMind-Key':$('key').value},body:JSON.stringify({completed,skipped:!completed})});
       if(!r.ok)throw Error('Не удалось сохранить состояние тура. Повторите.');
       clear();box.hidden=true;window.closeSidebar?.();opener?.focus();
-    }catch(e){error.textContent=e.message;}finally{writing=false;next.disabled=skip.disabled=false;}
+    }catch(e){error.textContent=e.message;}finally{writing=false;next.disabled=skip.disabled=never.disabled=false;}
   }
   function open(offer=false){document.querySelectorAll('dialog[open]').forEach(d=>d.close());opener=document.activeElement;index=offer?-1:0;render();}
-  skip.onclick=()=>finish(false);next.onclick=()=>{if(index===stops.length-1)finish(true);else{index++;render();}};
-  box.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();finish(false);}if(event.key==='Tab'){event.preventDefault();(document.activeElement===next?skip:next).focus();}});
+  skip.onclick=()=>{try{sessionStorage.setItem('localmind.tour.skipped','1');}catch{}clear();box.hidden=true;window.closeSidebar?.();opener?.focus();};never.onclick=()=>finish(false);next.onclick=()=>{if(index===stops.length-1)finish(true);else{index++;render();}};
+  box.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();finish(false);}if(event.key==='Tab'){event.preventDefault();const controls=[skip,never,next],index=controls.indexOf(document.activeElement);controls[(index+(event.shiftKey?2:1))%3].focus();}});
   for(const id of ['helpTour','repeatTour'])$(id)?.addEventListener('click',()=>open());
-  window.addEventListener('localmind-setup-completed',event=>{const state=event.detail;if(!state.tour?.completed&&!state.tour?.skipped)open(true);});
+  window.addEventListener('localmind-setup-completed',event=>{const state=event.detail;try{if(sessionStorage.getItem('localmind.tour.skipped'))return;}catch{}if(!state.tour?.completed&&!state.tour?.skipped)open(true);});
   window.addEventListener('resize',position);window.addEventListener('scroll',position,true);
 })();

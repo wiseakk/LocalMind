@@ -2352,3 +2352,8 @@ button:disabled{opacity:.65}
 .chat-downloads{display:inline-flex;align-items:center;gap:.35rem}
 .chat-downloads svg{width:1rem;height:1rem}
 @media(max-width:760px){#connectionDetails #status,.chat-downloads .rail-label{display:none}}
+
+.chat-downloads[data-active-count]:not([data-active-count=""])::after{content:attr(data-active-count);font-weight:700;color:var(--text);border:1px solid var(--line);border-radius:1rem;padding:0 .4rem}
+#downloadsList article{padding:.9rem 1rem;margin:.75rem 0}
+#downloadsList article>h3,.installed-model h4{margin:0 0 .4rem}
+#downloadsList article[data-status="failed"]{border-inline-start:3px solid #bc654e}

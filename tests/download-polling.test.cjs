@@ -32,9 +32,7 @@ async function check(kind){
   const open=()=>{
     opener.click();
     if(kind==='models'){
-      d.getElementById('tab-advanced').click();
-      const expert=d.getElementById('expertMode');
-      if(!expert.checked)expert.click();
+      if(d.getElementById('modelCatalog').hidden)d.getElementById('catalogOpen').click();
     }
   };
   const refresh=()=>kind==='downloads'?w.localmindDownloads.refresh():[...d.querySelectorAll('#modelCatalog button')].find(b=>b.textContent==='Обновить загрузки').click();

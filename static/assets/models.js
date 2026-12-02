@@ -53,17 +53,31 @@
       $('modelStatus').textContent = activeSelection ? `Выбрана сервером: ${activeSelection}. Смена только после проверки. Загрузка в каталогах — только по кнопке.` :
         (data.saved_model ? `Сохранённая модель ${data.saved_model} недоступна. Выберите и проверьте установленную модель.` : 'Выберите и проверьте установленную модель.');
       const list = $('installedModels'); list.replaceChildren();
+      if(!(data.models||[]).length)list.textContent='Установленных моделей пока нет.';
       for (const row of data.models || []) {
-        const item = document.createElement('pre'); item.className = 'model-card mini';
-        item.textContent = `${row.name}\nСемейство: ${unknown(row.details?.family)} · параметры: ${unknown(row.details?.parameter_size)} · ${unknown(row.details?.quantization_level)}\n` +
-          `Размер: ${bytes(row.size)} · возможности: ${(row.capabilities || []).join(', ') || 'неизвестно'}\n` +
-          `Контекст max / загружен: ${unknown(row.max_context)} / ${unknown(row.context_length)}\n` +
-          `Размещение /api/ps: ${unknown(row.placement)} · VRAM модели: ${bytes(row.size_vram)}\n` +
-          `Loaded: ${unknown(row.loaded)} · Active: ${unknown(row.active)} · Inactive: ${unknown(row.inactive)} · Используется запросом LocalMind: ${unknown(row.being_used)}${row.warning ? '\n' + row.warning : ''}`;
-        const card=document.createElement('article');card.className='model-card';
-        const label=document.createElement('p');label.textContent=row.name+' · '+bytes(row.size)+(row.name===activeSelection?' · Активная':'')+
-          (row.name==='localmind-offline:1.0'||/^qwen2\.5:0\.5b(?:-|$)/i.test(row.name)?' · лёгкая резервная/тестовая модель':'');
-        item.classList.add('expert-only');card.append(label,item);list.append(card);
+        const card=document.createElement('article');card.className='model-card installed-model';
+        const label=document.createElement('h4');label.textContent=row.details?.family||row.name;
+        const description=document.createElement('p');description.className='mini';
+        description.textContent=[bytes(row.size),row.name===activeSelection?'Используется в чате':'Установлена',
+          row.capabilities?.includes('vision')?'Понимает изображения':'Текст'].join(' · ');
+        const placement=document.createElement('p');placement.className='mini';
+        placement.textContent={GPU:'Работает на видеокарте',CPU:'Работает на процессоре',hybrid:'Видеокарта и процессор',
+          unloaded:'Загрузится при первом вопросе'}[row.placement]||'Размещение ещё не подтверждено.';
+        const detail=document.createElement('details');detail.className='expert-only';
+        const summary=document.createElement('summary');summary.textContent='Точное имя и параметры';
+        const item=document.createElement('pre');item.textContent=row.name+'\n'+JSON.stringify({
+          details:row.details,capabilities:row.capabilities,max_context:row.max_context,
+          context_length:row.context_length,size_vram:row.size_vram,warning:row.warning,
+        },null,2);detail.append(summary,item);
+        const use=document.createElement('button');use.type='button';use.className='secondary';
+        use.textContent=row.name===activeSelection?'Выбрана':'Использовать';
+        use.disabled=row.selectable===false||row.name===activeSelection;
+        use.onclick=async()=>{
+          use.disabled=true;description.textContent='Ждём пробный ответ…';
+          try{await api('/select',{model:row.name});await refresh();}
+          catch(error){description.textContent=error.message;use.disabled=false;}
+        };
+        card.append(label,description,placement,use,detail);list.append(card);
       }
       if (data.last_response) observe(data.last_response);
       await refreshHardware();
@@ -90,16 +104,22 @@
   window.localmindModels = {refresh, observe, api, bytes};
 
   // Discovery is intentional: no Hub/registry request on app startup.
-  const root = document.createElement('section'); root.className = 'side-section'; root.id='modelCatalog';
+  const root = document.createElement('section'); root.className = 'side-section'; root.id='modelCatalog'; root.hidden=true;
   $('sessionControls').before(root);
-  const title = document.createElement('h3'); title.textContent = 'Каталог и загрузки';
-  const notice = document.createElement('p'); notice.className = 'mini';
+  $('catalogOpen').setAttribute('aria-expanded','false');
+  $('catalogOpen').onclick=()=>{
+    root.hidden=!root.hidden;
+    $('catalogOpen').setAttribute('aria-expanded',String(!root.hidden));
+    if(!root.hidden){root.scrollIntoView?.({block:'nearest'});registry.click();}
+  };
+  const title = document.createElement('h3'); title.textContent = 'Доступные модели';
+  const notice = document.createElement('p'); notice.className = 'mini expert-only';
   notice.textContent = 'Поиск и просмотр HF обращаются к Hugging Face. Файлы загружает только локальный Ollama по вашей кнопке. Закрытые/gated модели недоступны. После установки активная модель не меняется.';
   const registry = document.createElement('button'); registry.className = 'secondary';
   registry.textContent = 'Ollama Registry'; registry.id = 'openRegistry';
   const query = document.createElement('input'); query.placeholder = 'Hugging Face: название GGUF';
-  query.maxLength = 100; query.setAttribute('aria-label', 'Поиск GGUF на Hugging Face'); query.id = 'hubQuery';
-  const search = document.createElement('button'); search.textContent = 'Искать HF'; search.className = 'secondary'; search.id = 'searchHub';
+  query.classList.add('expert-only');query.maxLength = 100; query.setAttribute('aria-label', 'Поиск GGUF на Hugging Face'); query.id = 'hubQuery';
+  const search = document.createElement('button'); search.textContent = 'Искать HF'; search.className = 'secondary expert-only'; search.id = 'searchHub';
   const output = document.createElement('div'); output.id = 'catalogModels';
   const status = document.createElement('p'); status.className = 'mini'; status.setAttribute('role', 'status'); status.id = 'catalogStatus';
   const jobs = document.createElement('div'); jobs.id = 'modelDownloads';
@@ -110,10 +130,12 @@
     output.replaceChildren();
     if (!rows.length) { status.textContent = 'Поддерживаемые варианты GGUF не найдены.'; return; }
     const recommended=rows.find(row=>row.recommended)||rows.find(row=>row.compatibility!=='blocked');
-    const visibleRows=document.documentElement.dataset.expert==='true'||!recommended?rows:[recommended];
+    const visibleRows=rows;
     for (const row of visibleRows) {
       const card = document.createElement('article'); card.className = 'model-card';
-      const cardSummary=document.createElement('p');cardSummary.textContent=bytes(row.size)+' · '+(row.compatibility==='blocked'?row.warning:'Подходящий вариант выбран автоматически');card.append(cardSummary);
+      const cardSummary=document.createElement('p');cardSummary.textContent=bytes(row.size)+(row.size_is_estimate?' (оценка)':'')+' · '+
+        (row===recommended?'Рекомендуемый вариант · ':'')+
+        (row.compatibility==='blocked'?'Не подходит: '+row.warning:'Совместимость предварительная');card.append(cardSummary);
       const heading = document.createElement('h4'); heading.textContent = row.name;
       const source = document.createElement('p'); source.className = 'mini';
       // Server constructs source URLs; rendering as text keeps metadata inert.
@@ -128,6 +150,9 @@
         `Возможности: ${capabilities(row.capabilities)}\nСовместимость: ${row.compatibility} · Ollama ${unknown(row.ollama_version)}\n${row.warning}\n${row.benchmark_notice}`;
       const consent = document.createElement('label'); consent.className = 'check';
       const accept = document.createElement('input'); accept.type = 'checkbox';
+      const imageSupport=document.createElement('p');imageSupport.className='mini';
+      imageSupport.textContent=(Array.isArray(row.capabilities)?row.capabilities.includes('vision'):row.capabilities?.vision===true)
+        ?'Понимает изображения.':'Поддержка изображений не подтверждена каталогом.';
       consent.append(accept, document.createTextNode('Проверил(а) лицензию и разрешаю загрузить этот вариант'));
       const diskConsent = document.createElement('label'); diskConsent.className = 'check';
       const diskAccept = document.createElement('input'); diskAccept.type = 'checkbox';
@@ -135,7 +160,8 @@
       const diskNote=document.createElement('p');diskNote.className='mini';
       diskNote.textContent=!row.size?'Размер модели неизвестен. Обновите карточку или выберите другой вариант.':row.disk?.free==null?'Место на диске сервиса Ollama не подтверждено. Для загрузки потребуется явное согласие.':'Свободно '+bytes(row.disk.free)+' · требуется около '+bytes(row.size*1.1+1073741824);
       const pull = document.createElement('button'); pull.className = 'secondary'; pull.textContent = 'Установить';
-      pull.disabled = row.compatibility === 'blocked'||!row.size;
+      const updatePull=()=>{pull.disabled=row.compatibility==='blocked'||!row.size||!accept.checked||(row.disk?.free==null&&!diskAccept.checked);};
+      accept.onchange=diskAccept.onchange=updatePull; updatePull();
       pull.addEventListener('click', async () => {
         pull.disabled = true;
         try {
@@ -144,9 +170,9 @@
             acknowledge_unknown_disk: diskAccept.checked, fingerprint: row.fingerprint});
           status.textContent = 'Загрузка начата. Активная модель сохранена.'; await resumePolling();window.localmindDownloads?.open();
         } catch (error) { status.textContent = error.message; }
-        finally { pull.disabled = row.compatibility === 'blocked'||!row.size; }
+        finally { updatePull(); }
       });
-      card.append(heading, source, info, consent, diskNote);
+      card.append(heading, source, imageSupport, info, consent, diskNote);
       if(row.disk?.free==null&&row.size>0)card.append(diskConsent);
       card.append(pull);output.append(card);
     }
