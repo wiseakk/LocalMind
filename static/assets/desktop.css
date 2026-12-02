@@ -310,3 +310,5 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 .setting-row button,.setting-row select{padding:.35rem .65rem;min-height:32px}
 .settings-system{justify-content:flex-start;flex-wrap:wrap;border:0}
 #homeSpeakSlot input{width:18px;height:18px}
+#connectionWarning{position:absolute;z-index:3;inset-inline-end:1rem;margin-top:.4rem;background:var(--panel);border:1px solid var(--line);border-radius:.6rem;padding:.2rem .4rem}
+#connectionWarning #connectionDetails,#connectionWarning #status{display:inline-flex}

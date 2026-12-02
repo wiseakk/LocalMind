@@ -429,6 +429,7 @@ async function refresh() {
     if(!historyLoaded)await loadConversations();
     window.localmindScene?.observeInfo(info);
     window.dispatchEvent(new CustomEvent('localmind-product-info',{detail:info}));
+    $('connectionWarning').hidden=true;
     $('status').textContent='Готов к работе'; $('connectionDot').classList.add('online');
     $('mode').textContent=info.demo?'Демо':''; $('mode').hidden=!info.demo;
     $('mode').title='Демонстрационный режим устройств'; $('mode').setAttribute('aria-label',$('mode').title);
@@ -460,7 +461,7 @@ async function refresh() {
     const selectedVoice=voice.voices?.find(v=>v.id===($('ttsVoice').value || 'silero-v5_6-ru'));
     $('voiceStatus').textContent=selectedVoice?.ready ? 'Ресурсы выбранного голоса найдены. Синтез выполняется локально; облачная замена отключена.' : 'Выбранный голос пока недоступен. Нажмите «Подготовить голос / восстановить». Основной голос — Silero xenia. Облачная озвучка не используется.';
     if (voice.setup) $('voiceStatus').textContent += '\n'+voice.setup;
-  } catch (error) { $('status').textContent=error.message; $('connectionDot').classList.remove('online'); }
+  } catch (error) { $('connectionWarning').hidden=false; $('status').textContent='Нет связи с LocalMind. Проверить работу'; $('status').title=error.message; $('connectionDot').classList.remove('online'); }
 }
 async function loadModels() { await window.localmindModels?.refresh(); }
 const speech = new LocalMindSpeech({
