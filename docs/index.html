@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0913">
+  <meta name="description" content="LocalMind — your PC, your AI, your rules. A local-first desktop assistant for voice, files, applications and on-device intelligence.">
+  <meta property="og:title" content="LocalMind — Your PC. Your AI. Your rules.">
+  <meta property="og:description" content="A local-first AI desktop assistant for Linux and Windows. Voice, applications, files, and more.">
+  <meta property="og:image" content="https://raw.githubusercontent.com/wiseakk/LocalMind/main/docs/brand/showcase/localmind-hero-1100.webp">
+  <title>LocalMind — Your PC. Your AI. Your rules.</title>
+  <style>
+    :root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:dark;--bg:#0b0913;--panel:#171321;--stroke:#343041;--text:#f4efff;--muted:#aca4bc;--purple:#c7a6ff;--pink:#f5a6eb}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse 75% 35% at 50% 0%,#302048 0%,transparent 80%),var(--bg);color:var(--text);line-height:1.55}a{color:inherit;text-decoration:none}a:focus-visible,button:focus-visible{outline:2px solid var(--purple);outline-offset:4px}img{max-width:100%;height:auto}button{font:inherit}
+    .wrap{width:min(1120px,calc(100% - 44px));margin-inline:auto}
+    .topbar{position:sticky;top:0;z-index:10;background:#0b0913e8;backdrop-filter:blur(16px);border-bottom:1px solid #ffffff15}
+    .nav{display:flex;align-items:center;justify-content:space-between;gap:18px;min-height:72px}
+    .brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:-.04em;font-size:21px}
+    .brandmark{width:37px;height:37px;display:grid;place-items:center;border:1px solid #c7a6ff70;background:linear-gradient(145deg,#4c306d,#27182f);border-radius:11px;color:#e3c9ff}
+    .links{display:flex;align-items:center;gap:26px;color:#d9d0e7;font-size:14px}.links a:hover,.minor a:hover{color:var(--purple)}
+    .cta,.ghost{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 20px;border-radius:12px;font-weight:700;font-size:14px;border:1px solid transparent;transition:transform .15s,background .15s}
+    .cta:hover,.ghost:hover{transform:translateY(-2px)}.cta{color:#1b112a;background:linear-gradient(110deg,#c7a6ff,#e2b9f4)}.ghost{color:#eee4ff;background:#ffffff0b;border-color:#ffffff30}
+    .hero{text-align:center;padding:98px 0 52px}.eyebrow{text-transform:uppercase;letter-spacing:.23em;font-size:12px;font-weight:800;color:var(--purple)}
+    h1{font-size:clamp(44px,7vw,85px);letter-spacing:-.065em;line-height:1.05;margin:18px auto 22px;max-width:900px}h1 em{font-style:normal;color:var(--purple)}.lead{font-size:clamp(16px,2vw,20px);color:var(--muted);max-width:750px;margin:0 auto 30px}
+    .actions{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-bottom:30px}
+    .meta{color:#968fa7;font-size:13px}.meta strong{color:#dcd4e8;font-weight:600}
+    .heroart{margin-top:42px;border:1px solid #a87ddb4f;border-radius:22px;overflow:hidden;background:#160e21;box-shadow:0 27px 90px #00000066}.heroart img{width:100%;display:block}
+    section{scroll-margin-top:100px;padding:66px 0}.sectop{max-width:730px;margin-bottom:28px}.sectop h2{font-size:clamp(30px,4vw,48px);letter-spacing:-.05em;line-height:1.12;margin:8px 0 12px}.sectop p{font-size:16px;color:var(--muted);margin:0}
+    .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.card{background:linear-gradient(160deg,#20192d,#14111b);border:1px solid var(--stroke);border-radius:18px;padding:26px;min-height:216px}
+    .card h3{margin:15px 0 8px;font-size:20px;letter-spacing:-.02em}.card p{margin:0;color:var(--muted);font-size:15px}.symbol{display:grid;place-items:center;width:44px;height:44px;background:#a079e829;color:#e0c3ff;border-radius:13px;font-size:24px}
+    .frame{border:1px solid #a87ddb44;background:#14101c;border-radius:20px;overflow:hidden;box-shadow:0 14px 50px #0005}.frame img{display:block;width:100%}.split{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+    .split p,.note{color:var(--muted)}.bullet{padding-left:18px;color:#d6cde2}.bullet li{margin:10px 0}.tag{display:inline-block;padding:4px 10px;border:1px solid #9a72c855;background:#a77acf15;border-radius:99px;color:#dbbffb;font-size:12px;margin:6px 6px 6px 0}
+    .download{border:1px solid #a87ddb60;background:linear-gradient(130deg,#29193e,#12101a);border-radius:24px;padding:40px;display:flex;justify-content:space-between;align-items:center;gap:25px}.download h2{font-size:clamp(29px,4vw,42px);line-height:1.1;letter-spacing:-.05em;margin:8px 0}.download p{color:var(--muted);margin:0;max-width:610px}
+    footer{margin-top:72px;border-top:1px solid var(--stroke);padding:30px 0 45px;color:#978fa8;font-size:13px}.foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px}.minor{display:flex;gap:20px}
+    @media(max-width:750px){.hero{padding-top:62px}.links{gap:12px}.links .hide-small{display:none}.cards,.split{grid-template-columns:1fr}.split{gap:22px}.download{padding:26px;flex-direction:column;align-items:flex-start}.card{min-height:unset}.wrap{width:min(100% - 28px,1120px)}section{padding:45px 0}}
+    @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important}}
+  </style>
+</head>
+<body>
+  <header class="topbar"><nav class="wrap nav" aria-label="Main navigation">
+    <a class="brand" href="#top"><span class="brandmark" aria-hidden="true">✦</span>LocalMind<span style="color:#8f839d">.</span></a>
+    <div class="links"><a class="hide-small" href="#features">Features</a><a class="hide-small" href="#how">How it works</a><a href="#download">Download</a><a class="hide-small" href="https://github.com/wiseakk/LocalMind">GitHub</a></div>
+  </nav></header>
+  <main id="top">
+    <div class="wrap hero">
+      <div class="eyebrow">Local-first desktop assistant</div>
+      <h1>Your PC.<br>Your AI.<br><em>Your rules.</em></h1>
+      <p class="lead">LocalMind brings conversation, voice and desktop assistance together — with local inference and permissions you control. No subscription required for on-device AI.</p>
+      <div class="actions"><a class="cta" href="https://github.com/wiseakk/LocalMind/releases">Get LocalMind ↗</a><a class="ghost" href="https://github.com/wiseakk/LocalMind">View source ↗</a></div>
+      <p class="meta"><strong>Linux Alpha</strong> · <strong>Windows RC3</strong> · Open-source project · Experimental software</p>
+      <picture class="heroart">
+        <source media="(max-width:620px)" srcset="brand/showcase/localmind-hero-390.webp">
+        <img src="brand/showcase/localmind-hero-1100.webp" width="1100" height="618" alt="LocalMind product visual showing a local AI workflow">
+      </picture>
+    </div>
+    <section id="features" class="wrap">
+      <div class="sectop"><span class="eyebrow">Made for your desktop</span><h2>One assistant, real capabilities.</h2><p>Speak naturally. Ask questions. Let local tools handle specific tasks only when you allow them.</p></div>
+      <div class="cards">
+        <article class="card"><span class="symbol" aria-hidden="true">◉</span><h3>Voice &amp; chat</h3><p>Speech recognition and spoken replies powered by local components, with a familiar conversation UI.</p></article>
+        <article class="card"><span class="symbol" aria-hidden="true">⌘</span><h3>Desktop actions</h3><p>Open applications, switch windows and find files with explicit permission checks.</p></article>
+        <article class="card"><span class="symbol" aria-hidden="true">◇</span><h3>Visual context</h3><p>Analyze user-selected screenshots and discuss what they show. Vision is available in development builds.</p></article>
+      </div>
+    </section>
+    <section id="how" class="wrap">
+      <div class="split">
+        <div><span class="eyebrow">Voice → Intent → Action</span><div class="sectop"><h2>Understands the request. Respects the boundary.</h2><p>LocalMind separates the model's suggestion from what the computer is actually allowed to do.</p></div>
+          <ul class="bullet"><li>You ask in everyday language.</li><li>The assistant interprets your intent locally.</li><li>Permission checks protect actions and files.</li><li>You receive an actual result — or an honest limitation.</li></ul></div>
+        <div class="frame"><img loading="lazy" src="brand/showcase/localmind-flow-1100.webp" width="1100" alt="LocalMind voice to action flow"></div>
+      </div>
+    </section>
+    <section class="wrap">
+      <div class="sectop"><span class="eyebrow">A useful workspace</span><h2>Your desktop, within reach.</h2><p>Designed for real desktop workflows, not for pretending every action succeeded.</p></div>
+      <div class="frame"><img loading="lazy" src="brand/showcase/localmind-interface-1100.webp" width="1100" alt="LocalMind desktop UI preview"></div>
+      <p class="note"><span class="tag">In active development</span> Workspace intelligence, screenshot analysis and smart-home integrations are evolving; do not assume they are included in every public release.</p>
+    </section>
+    <section id="privacy" class="wrap">
+      <div class="split">
+        <div class="frame"><img loading="lazy" src="brand/showcase/localmind-privacy-1100.webp" width="1100" alt="Local on-device AI processing"></div>
+        <div><span class="eyebrow">Local means control</span><div class="sectop"><h2>Your data stays in your workflow.</h2><p>Core model inference is designed to run on your computer. Internet access may be necessary for model downloads and updates.</p></div>
+          <a class="ghost" href="https://github.com/wiseakk/LocalMind/blob/main/docs/ACCESS_POLICY.md">Read access policy ↗</a></div>
+      </div>
+    </section>
+    <section id="download" class="wrap">
+      <div class="download"><div><span class="eyebrow">Try LocalMind</span><h2>Built to be yours.</h2><p>Explore current release builds, installation notes and source code. Check compatibility and known limitations before installing.</p><div style="margin-top:12px"><span class="tag">Linux · Arch/CachyOS</span><span class="tag">Windows · RC3</span></div></div>
+        <div style="display:flex;flex-direction:column;gap:10px;min-width:190px"><a class="cta" href="https://github.com/wiseakk/LocalMind/releases">See releases ↗</a><a class="ghost" href="https://github.com/wiseakk/LocalMind/blob/main/README.md">Documentation ↗</a></div>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap foot"><span>© LocalMind · Built by <a href="https://github.com/wiseakk">wiseakk</a></span><div class="minor"><a href="https://github.com/wiseakk/LocalMind">GitHub</a><a href="https://github.com/wiseakk/LocalMind/issues">Issues</a><a href="https://github.com/wiseakk/LocalMind/blob/main/LICENSE">License</a></div></div></footer>
+</body>
+</html>
