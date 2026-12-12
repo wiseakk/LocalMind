@@ -144,7 +144,6 @@
     registry.click();
   }
   $('catalogOpen').onclick=openCatalog;
-  $('homeModelOpen')?.addEventListener('click',openCatalog);
   const title = document.createElement('h3'); title.textContent = 'Доступные модели';
   const notice = document.createElement('p'); notice.className = 'mini expert-only';
   notice.textContent = 'Поиск и просмотр HF обращаются к Hugging Face. Файлы загружает только локальный Ollama по вашей кнопке. Закрытые/gated модели недоступны. После установки активная модель не меняется.';

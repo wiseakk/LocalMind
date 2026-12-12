@@ -224,13 +224,18 @@ test('Whisper and Silero have independent progress cancellation retry and explic
   await expect.poll(()=>jobs.length).toBe(2);expect(new Set(jobs.map(j=>j.kind)).size).toBe(2);
   await page.getByRole('button',{name:'Открыть приложение',exact:true}).click();
   await page.locator('#tourPopover').getByRole('button',{name:'Пропустить'}).click();
-  await page.locator('#downloadsOpen').click();const list=page.locator('#downloadsList');
+  const openDownloads=async()=>{
+    await page.locator('#settingsOpen').click();
+    await page.locator('#homeModelOpen').click();
+    await page.locator('#downloadsOpen').click();
+  };
+  await openDownloads();const list=page.locator('#downloadsList');
   await expect(list.locator('progress')).toHaveCount(2);
   const asr=list.locator('.model-card').filter({hasText:'Whisper small'});
   const tts=list.locator('.model-card').filter({hasText:'Silero xenia'});
   await asr.getByRole('button',{name:'Отменить',exact:true}).click();await expect(asr).toContainText('Отменено');
   await expect(tts.locator('progress')).toHaveJSProperty('value',60);
-  jobs[1].status='interrupted';const before=mutations.length;await page.reload();await page.locator('#downloadsOpen').click();
+  jobs[1].status='interrupted';const before=mutations.length;await page.reload();await openDownloads();
   await expect(list).toContainText('Прервано перезапуском');expect(mutations).toHaveLength(before);
   await list.locator('.model-card').filter({hasText:'Silero xenia'}).getByRole('button',{name:'Повторить',exact:true}).click();
   await expect(list).toContainText('Подготовка');expect(jobs[0].status).toBe('cancelled');
@@ -298,8 +303,8 @@ test('no mic keeps the voice tab usable and Doctor offers actionable setup',asyn
   await page.locator('#doctorOpen').click();
   await page.locator('#doctorRun').click();
   await expect(page.locator('#doctorResults')).toContainText('Ошибка');
-  await page.locator('#doctorResults summary').click();
-  await page.getByRole('button',{name:'Открыть настройки AI'}).click();
+  await expect(page.locator('#doctorResults details')).toHaveJSProperty('open',true);
+  await page.getByRole('button',{name:'Настроить модель',exact:true}).click();
   await expect(page.locator('#settings-model')).toBeVisible();
 });
 

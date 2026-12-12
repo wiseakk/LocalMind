@@ -265,14 +265,19 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 .app-permissions {display:flex;flex-wrap:wrap;gap:8px 18px;grid-column:1/-1}
 .app-permissions .check {font-size:12px;margin:0;min-height:36px}
 
-/* Compact settings preserve a fixed header while the selected section scrolls. */
+/* Size fixed dialogs against their containing block, including under CSS zoom. */
 #settingsDialog{
-  width:min(770px,calc(100vw - 24px));
+  position:fixed;
+  inset:0;
+  animation-name:settingsFadeIn;
+  width:min(770px,calc(100% - 24px));
+  max-width:calc(100% - 24px);
   height:fit-content;
-  max-height:calc(100dvh - 24px);
+  max-height:calc(100% - 24px);
   margin:auto;
   padding:clamp(16px,2.4vw,25px);
 }
+@keyframes settingsFadeIn{from{opacity:0}to{opacity:1}}
 #settingsDialog .dialog-heading{margin-bottom:14px}
 #settingsDialog .settings-layout{
   grid-template-columns:162px minmax(0,1fr);
@@ -299,7 +304,7 @@ html[data-low-performance="true"] #mic {animation:none;box-shadow:none}
 #settingsDialog .settings-layout{height:auto;max-height:none;align-items:start}
 #settingsDialog .settings-tabs,#settingsDialog .settings-panel{overflow:visible}
 
-#settingsDialog[data-compact]{width:min(560px,calc(100vw - 24px))}
+#settingsDialog[data-compact]{width:min(560px,calc(100% - 24px))}
 #settingsDialog[data-compact] .settings-layout{display:block}
 #settingsDialog[data-compact] .settings-heading{gap:.65rem}
 #settingsDialog[data-compact] .settings-heading h2{flex:1;margin:0;font:600 1.24rem Onest,sans-serif}

@@ -26,7 +26,15 @@ test('model selection is explicit, identity is authoritative, catalog never star
   });
   await page.goto('/');await expect(page.locator('#status')).toContainText('Готов к работе');
   if(await page.locator('#sidebarToggle').isVisible())await page.locator('#sidebarToggle').click();
-  await page.locator('#settingsOpen').click();await page.locator('#homeModelOpen').click();await page.locator('#modelPreference').selectOption('manual');await expect(page.locator('#modelStatus')).toContainText('fixture:4b');
+  await page.locator('#settingsOpen').click();
+  await page.locator('#homeAdvanced').click();
+  await page.locator('#expertMode').check();
+  await page.locator('#settingsBack').click();
+  await page.locator('#homeModelOpen').click();
+  await expect(page.locator('#installedModels').getByRole('button',{name:'Выбрана'})).toBeDisabled();
+  await expect(page.locator('#installedModels').getByRole('button',{name:'Использовать'})).toBeEnabled();
+  await page.locator('#modelPreference').selectOption('manual');
+  await expect(page.locator('#modelStatus')).toContainText('fixture:4b');
   expect(calls.filter(c=>c.path.includes('catalog')||c.path.includes('/hub/'))).toHaveLength(0);
   await page.locator('#modelSelect').selectOption('fixture:8b');
   await expect(page.locator('#model')).not.toHaveAttribute('data-model-id','fixture:8b');
