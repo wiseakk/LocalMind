@@ -105,7 +105,7 @@ test('first setup finds installed Medium Silero and Gemma; completion and tour s
   expect(state.onboarding.completed).toBe(true);expect(mutations.some(m=>m.path==='/api/setup/voice')).toBe(false);
   await page.locator('#tourPopover').getByRole('button',{name:'Пропустить'}).click();await expect(page.locator('#tourPopover')).not.toBeVisible();
   state.voice=[];await page.reload();await expect(page.locator('#setupDialog')).not.toBeVisible();await expect(page.locator('#tourPopover')).not.toBeVisible();
-  await page.locator('#settingsOpen').click();await page.locator('#tab-advanced').click();
+  await page.locator('#settingsOpen').click();await page.locator('#homeAdvanced').click();
   await page.locator('#repeatTour').click();await expect(page.locator('#tourPopover')).toBeVisible();
   await page.locator('#tourPopover').getByRole('button',{name:'Далее',exact:true}).press('Escape');
   await expect(page.locator('#tourPopover')).not.toBeVisible();
@@ -155,9 +155,10 @@ test('Whisper wizard shows explicit mirror consent, progress, cancellation and l
   await expect(mirror.getByRole('button',{name:'Повторить',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Настроить позже',exact:true}).click();
   await page.locator('#settingsOpen').click();
-  await page.locator('#tab-advanced').click();
+  await page.locator('#homeAdvanced').click();
   await page.locator('#expertMode').check();
-  await page.locator('#tab-voice').click();
+  await page.locator('#settingsBack').click();
+  await page.locator('#homeVoiceOpen').click();
   const voice=page.locator('#settings-voice');
   await voice.locator('input[type=file][accept]').setInputFiles({
     name:'small.zip',mimeType:'application/zip',buffer:Buffer.from('fixture bytes'),
@@ -208,7 +209,7 @@ test('existing model store leaves first run at welcome and preserves interrupted
   await page.keyboard.press('Escape');
   await expect(page.locator('#setupDialog')).not.toBeVisible();
   await page.locator('#settingsOpen').click();
-  await page.locator('#tab-advanced').click();
+  await page.locator('#homeAdvanced').click();
   await page.locator('#repeatSetup').click();
   await expect(current).toHaveText('2');
   expect(mutations.filter(m=>m.path!=='/api/setup/onboarding'&&m.path.startsWith('/api/setup/'))).toEqual([]);
@@ -257,10 +258,12 @@ test('basic AI settings keep a long name within the dialog and persist response 
   await page.goto('/');
   await page.locator('#sidebarToggle').click();
   await page.locator('#settingsOpen').click();
+  await page.locator('#homeModelOpen').click();
   await expect(page.locator('#simpleModelName')).toHaveText(name);
   await expect(page.locator('#simpleModelVision')).toContainText('Принимает текст');
   await expect(page.locator('#simpleModelResources')).toContainText('процессор');
   await expect(page.locator('#modelCatalog')).not.toBeVisible();
+  await page.locator('#settingsBack').click();
   await page.locator('#responseLength').selectOption('brief');
   await expect.poll(()=>state.preferences.response_length).toBe('brief');
   await page.reload();
@@ -284,14 +287,14 @@ test('no mic keeps the voice tab usable and Doctor offers actionable setup',asyn
   }]}}));
   await page.goto('/');
   await page.locator('#settingsOpen').click();
-  await page.locator('#tab-voice').click();
+  await page.locator('#homeVoiceOpen').click();
   await page.locator('#refreshMicrophones').click();
   await expect(page.locator('#microphoneTestStatus')).toContainText('Вход не обнаружен');
   await page.locator('#testMicrophone').click();
   await expect(page.locator('#microphoneTestStatus')).toContainText('Не удалось открыть');
   await expect(page.locator('#microphoneLevel')).not.toBeVisible();
   if(process.env.LOCALMIND_UX_SHOTS)await page.screenshot({animations:'disabled',path:process.env.LOCALMIND_UX_SHOTS+'/after-no-microphone.png'});
-  await page.locator('#tab-advanced').click();
+  await page.locator('#settingsBack').click();
   await page.locator('#doctorOpen').click();
   await page.locator('#doctorRun').click();
   await expect(page.locator('#doctorResults')).toContainText('Ошибка');
@@ -317,7 +320,7 @@ test('stopping a voice preview cancels its own generation',async({page,baseURL})
   });
   await page.goto('/');
   await page.locator('#settingsOpen').click();
-  await page.locator('#tab-voice').click();
+  await page.locator('#homeVoiceOpen').click();
   await page.locator('#previewVoice').click();
   await expect.poll(()=>generation).toMatch(/^[0-9a-f]{32}$/);
   await expect(page.locator('#previewVoice')).toHaveText('Остановить');

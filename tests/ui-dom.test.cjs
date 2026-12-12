@@ -806,7 +806,7 @@ function makeCanvasDom(){
   await run('normal mode hides the demo badge and identifies physical devices',async()=>{
     const dom=makeDom(async()=>Response.json({server_instance:'test',demo:false,model:'test',devices:[{id:'desk_light',name:'Lamp'}],apps:[],voice:{}})),w=dom.window,d=w.document;
     try{
-      await pause(10);assert.equal(d.querySelector('#mode').hidden,true);assert.equal(d.querySelector('#mode').closest('.topbar')!==null,true);assert.ok(d.querySelector('#lampSuggestionCaption').textContent.includes('реальное устройство'));assert.ok(!d.querySelector('#lampSuggestionCaption').textContent.includes('DEMO'));
+      await pause(10);assert.equal(d.querySelector('#mode').hidden,true);assert.equal(d.querySelector('#mode').closest('dialog')?.id,'devicesDialog');assert.ok(d.querySelector('#lampSuggestionCaption').textContent.includes('реальное устройство'));assert.ok(!d.querySelector('#lampSuggestionCaption').textContent.includes('DEMO'));
     }finally{dom.window.close()}
   });
   await run('audio amplitude uses analyser samples; pause clears speaking state; release disconnects',async()=>{

@@ -28,21 +28,28 @@ for(const file of ['interface.js','home.js','access.js','product.js','downloads.
     assert.equal(d.querySelector('#imageAttach').hidden,true);
     assert.equal(d.querySelector('#pauseAudio').hidden,true);
     assert.ok(d.querySelector('#settings-advanced #manageCapabilities'));
-    assert.equal(d.querySelectorAll('#simpleAccessCards section').length,5);
+    assert.deepEqual([...d.querySelectorAll('#settingsHome section:nth-child(3) button')].map(b=>b.id),
+      ['homeApps','homeFiles','homeScreen','homeDevices']);
     d.querySelector('#setupDialog').close();
     d.querySelector('#modelsOpen').click();
     assert.equal(d.querySelector('#settingsDialog').open,true);
     assert.ok(d.querySelector('#settings-model #modelSelect'));
     assert.equal(d.querySelector('#settings-model').hidden,false);
-    d.querySelector('#settingsDialog').close();
     d.querySelector('#downloadsOpen').click();
     assert.equal(d.querySelector('#downloadsDialog').open,true);
     d.querySelector('#downloadsDialog').close();
     const tabs=[...d.querySelectorAll('[data-settings]')];
     assert.deepEqual(tabs.map(b=>b.textContent),['Ассистент','Голос','Доступ к компьютеру','Дополнительно','Оформление']);
-    assert.ok(d.querySelector('.settings-tabs #doctorOpen'));
+    assert.ok(d.querySelector('#settingsHome #doctorOpen'));
+    assert.equal(d.querySelector('#settingsRoutes').hidden,true);
     assert.equal(d.querySelector('#tab-appearance').hidden,true);
-    tabs[0].dispatchEvent(new w.KeyboardEvent('keydown',{key:'End',cancelable:true}));
+    d.querySelector('#settingsBack').click();
+    assert.equal(d.querySelector('#settingsHome').hidden,false);
+    assert.equal(d.activeElement.id,'homeModelOpen');
+    d.querySelector('#homeScreen').click();
+    assert.equal(d.querySelector('#settings-capabilities').hidden,false);
+    d.querySelector('#settingsBack').click();
+    d.querySelector('#homeAdvanced').click();
     assert.equal(d.querySelector('#settings-advanced').hidden,false);
     w.dispatchEvent(new w.CustomEvent('localmind-playback',{detail:{active:true}}));
     assert.equal(d.querySelector('#pauseAudio').hidden,false);
@@ -52,7 +59,7 @@ for(const file of ['interface.js','home.js','access.js','product.js','downloads.
     assert.equal(d.querySelector('[name="accessMode"]:checked').value,'restricted');
     assert.ok(d.querySelector('#accessDialog'));
     assert.ok(d.querySelector('#capabilitiesOpen'));
-    assert.ok(d.querySelector('#homeStatus'));
+    assert.ok(d.querySelector('#connectionWarning #connectionDetails'));
     console.log('PASS product navigation, settings keyboard order, setup repair, downloads and active playback controls');
   }finally{w.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -148,11 +148,21 @@ for(const text of ['', 'What is in this image?'])test(`PNG sent thumbnail clears
 
 test('product navigation dialogs retain keyboard focus and keep the chat draft',async({page})=>{
   await ready(page);await page.locator('#message').fill('Keep this draft');
-  for(const [opener,dialog] of [['#settingsOpen','#settingsDialog'],['#downloadsOpen','#downloadsDialog'],['#devicesOpen','#devicesDialog']]){
+  for(const [opener,dialog] of [['#settingsOpen','#settingsDialog'],['#libraryOpen','#libraryDialog'],['#devicesOpen','#devicesDialog']]){
     await openRail(page,opener);await expect(page.locator(dialog)).toBeVisible();
     for(let i=0;i<12;i++)await page.keyboard.press('Tab');expect(await page.locator(dialog).evaluate(el=>el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press('Escape');await expect(page.locator(dialog)).not.toBeVisible();await expect(page.locator(opener)).toBeFocused();
   }
+  await openRail(page,'#settingsOpen');
+  await page.locator('#homeModelOpen').click();
+  await page.locator('#downloadsOpen').click();
+  await expect(page.locator('#downloadsDialog')).toBeVisible();
+  for(let i=0;i<12;i++)await page.keyboard.press('Tab');
+  expect(await page.locator('#downloadsDialog').evaluate(el=>el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#downloadsDialog')).not.toBeVisible();
+  await expect(page.locator('#downloadsOpen')).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(page.locator('#graphToggle')).not.toBeVisible();
   await expect(page.locator('#imageAttach')).not.toBeVisible();
   await expect(page.locator('.rail-nav #historyOpen')).toHaveCount(0);
@@ -166,5 +176,5 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await expect(page.locator('#skyPanel')).not.toBeVisible();
   const shot=await page.screenshot({fullPage:true});await testInfo.attach(`${viewport.name}-${zoom}-CSS-zoom-scene`,{body:shot,contentType:'image/png'});
-  await openRail(page,'#downloadsOpen');await expect(page.locator('#downloadsDialog')).toBeInViewport();await page.keyboard.press('Escape');
+  await openRail(page,'#settingsOpen');await expect(page.locator('#settingsDialog')).toBeInViewport();await page.keyboard.press('Escape');
 });

@@ -1,19 +1,10 @@
 name: Arch package
 on:
-  workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/arch-package.yml'
-      - 'PKGBUILD'
-      - 'installer/linux/**'
-      - 'scripts/verify_arch_package.py'
-  push:
-    branches: [main, 'launch/packaging']
-    paths:
-      - '.github/workflows/arch-package.yml'
-      - 'PKGBUILD'
-      - 'installer/linux/**'
-      - 'scripts/verify_arch_package.py'
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,53 +12,63 @@ permissions:
 jobs:
   package:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     container: archlinux:base-devel
     steps:
       - name: Install build and validation tools
-        run: pacman -Syu --noconfirm --needed git python desktop-file-utils curl
+        run: pacman -Syu --noconfirm --needed git python desktop-file-utils xorg-server-xvfb xorg-xauth
       - uses: actions/checkout@v4
-      - name: Build twice from the selected commit
+        with:
+          ref: ${{ inputs.source_sha }}
+      - name: Build twice from the checked commit
         shell: bash
+        env:
+          CHECKED_SHA: ${{ inputs.source_sha }}
         run: |
           set -euo pipefail
-          epoch=$(git -c safe.directory="$GITHUB_WORKSPACE" show -s --format=%ct HEAD)
           useradd --create-home builder
-          install -d /tmp/localmind-source /tmp/localmind-build /tmp/output/first /tmp/output/second
-          git -c safe.directory="$GITHUB_WORKSPACE" archive HEAD | tar -x -C /tmp/localmind-source
-          chown -R builder:builder /tmp/localmind-source /tmp/localmind-build /tmp/output
-          cd /tmp/localmind-source
-          for pass in first second; do
-            runuser -u builder -- env SOURCE_DATE_EPOCH="$epoch" BUILDDIR=/tmp/localmind-build \
-              PACKAGER='LocalMind <96255527+wiseakk@users.noreply.github.com>' \
-              PKGDEST="/tmp/output/$pass" makepkg --noconfirm --nodeps --cleanbuild
-          done
-          shopt -s nullglob
-          packages=(/tmp/output/first/*.pkg.tar.zst)
-          test "${#packages[@]}" = 1
-          package="${packages[0]}"
-          cmp "$package" "/tmp/output/second/${package##*/}"
-          python scripts/verify_arch_package.py "$package"
-          cd /tmp/output/first
-          sha256sum ./*.pkg.tar.zst > SHA256SUMS
-      - name: Install package and smoke test the deployed application
+          git -c safe.directory="$GITHUB_WORKSPACE" bundle create /tmp/localmind.bundle HEAD
+          install -d -o builder -g builder /tmp/output
+          runuser -u builder -- git clone --no-checkout /tmp/localmind.bundle /tmp/checkout
+          runuser -u builder -- git -C /tmp/checkout checkout --detach "$CHECKED_SHA"
+          cd /tmp/checkout
+          runuser -u builder -- bash scripts/build_arch_candidate.sh /tmp/output "$CHECKED_SHA" python > /tmp/output/build.log 2>&1 || {
+            tail -30 /tmp/output/build.log
+            exit 1
+          }
+      - name: Install with pacman and test the deployed application
         shell: bash
         run: |
           set -euo pipefail
-          pacman -U --noconfirm /tmp/output/first/*.pkg.tar.zst
+          cd /tmp/output/package
+          sha256sum --check SHA256SUMS
+          pacman -U --noconfirm ./*.pkg.tar.zst
           pacman -Q localmind
           desktop-file-validate /usr/share/applications/localmind.desktop
           test -x /usr/bin/localmind
-          cd /usr/lib/localmind
-          python -c 'from PySide6.QtWebEngineWidgets import QWebEngineView; from localmind.desktop import main; assert callable(main)'
-          data=$(mktemp -d)
-          env LOCALMIND_DATA_DIR="$data" LOCALMIND_PORT=58723 OLLAMA_URL=http://127.0.0.1:9 DEMO_MODE=true python start.py &
-          server=$!
-          trap 'kill "$server"; wait "$server" || test "$?" -eq 143' EXIT
-          curl --retry 15 --retry-connrefused --retry-delay 1 --fail --silent --show-error \
-            http://127.0.0.1:58723/api/info | python -c 'import json, sys; assert json.load(sys.stdin)["demo"]'
+          install -d -o builder -g builder /tmp/output/installed
+          for kind in installed desktop; do
+            runuser -u builder -- python /tmp/checkout/scripts/quality_smoke.py "$kind" \
+              /tmp/output/installed --source /usr/lib/localmind >> /tmp/output/install.log 2>&1 || {
+                tail -30 /tmp/output/install.log
+                exit 1
+              }
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: localmind-arch-logs-${{ inputs.source_sha }}
+          path: |
+            /tmp/output/*.log
+            /tmp/output/installed/*.log
+            /tmp/output/installed/*.json
+            /tmp/output/installed/screenshots/**
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
-          name: localmind-arch-x86_64
-          path: /tmp/output/first/*
+          name: localmind-arch-x86_64-${{ inputs.source_sha }}
+          path: |
+            /tmp/output/package/*
+            /tmp/output/build.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14

@@ -1,6 +1,10 @@
 name: Windows installer validation
 on:
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ inputs.source_sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -27,14 +32,23 @@ jobs:
           }
           $installed
       - name: Build source-only-onboarding installer
+        env:
+          CHECKED_SHA: ${{ inputs.source_sha }}
         run: |
-          python scripts/build_windows.py --candidate-commit $env:GITHUB_SHA
-          if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
+          if ((git rev-parse HEAD) -ne $env:CHECKED_SHA) { throw 'Unexpected source SHA' }
+          New-Item -ItemType Directory -Force .test-artifacts/wisea-windows-build | Out-Null
+          python scripts/build_windows.py --candidate-commit $env:CHECKED_SHA *> .test-artifacts/wisea-windows-build/build.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content .test-artifacts/wisea-windows-build/build.log -Tail 30
+            throw 'Windows build failed'
+          }
       - name: Validate setup, launcher and uninstall
         run: |
           $candidate = @(Get-ChildItem -Path dist -Filter '*-Setup.exe' -File)
           if ($candidate.Count -ne 1) { throw 'Expected exactly one setup' }
-          Get-FileHash -Algorithm SHA256 $candidate[0].FullName
+          $hash = (Get-FileHash -Algorithm SHA256 $candidate[0].FullName).Hash.ToLowerInvariant()
+          @{source_sha=$env:GITHUB_SHA; sha256=$hash; package=$candidate[0].Name} |
+            ConvertTo-Json | Set-Content .test-artifacts/wisea-windows-build/build.json
           $destination = Join-Path $env:RUNNER_TEMP 'LocalMindSetupSmoke'
           $process = Start-Process -FilePath $candidate[0].FullName -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', ('/DIR="' + $destination + '"')
@@ -52,9 +66,32 @@ jobs:
           } finally {
             Pop-Location
           }
+          $smokeScript = Join-Path $PWD 'scripts/quality_smoke.py'
+          $runtime = Join-Path $destination 'runtime/core/python.exe'
+          & $runtime $smokeScript desktop (Join-Path $PWD '.test-artifacts/wisea-windows-build') --source $destination *> .test-artifacts/wisea-windows-build/desktop.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content .test-artifacts/wisea-windows-build/desktop.log -Tail 30
+            throw 'Installed Qt desktop smoke failed'
+          }
           $uninstall = Start-Process -FilePath (Join-Path $destination 'unins000.exe') -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           ) -PassThru -Wait
           if ($uninstall.ExitCode -ne 0 -or (Test-Path (Join-Path $destination 'LocalMind.exe'))) {
             throw 'Uninstall failed'
           }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: localmind-windows-logs-${{ inputs.source_sha }}
+          path: .test-artifacts/wisea-windows-build/
+          if-no-files-found: warn
+          include-hidden-files: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: localmind-windows-x64-${{ inputs.source_sha }}
+          path: |
+            dist/*-Setup.exe
+            .test-artifacts/wisea-windows-build/build.json
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14

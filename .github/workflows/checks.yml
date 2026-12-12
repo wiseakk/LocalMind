@@ -3,48 +3,108 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: Build Linux and Windows candidates after source checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-env:
-  DEMO_MODE: 'true'
-  OLLAMA_URL: 'http://127.0.0.1:9'
+concurrency:
+  group: wisea-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  python:
-    name: Python unit and API tests
+  quality:
+    name: Linux source, API, browser and Qt
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python -m pytest -q
-
-  linux-smoke:
-    name: Linux syntax, imports and socket smoke
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python -m compileall -q localmind scripts start.py
-      - run: LOCALMIND_DATA_DIR="$RUNNER_TEMP/localmind-smoke" python -c "from localmind.server import app; from localmind.desktop import main; assert app.routes and callable(main)"
-      - run: python -m pytest -q tests/test_linux_paths.py tests/test_linux_integration.py tests/test_desktop_listener.py
-
-  ui:
-    name: UI syntax, assets and DOM
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            requirements-linux-desktop.txt
+            requirements-quality.txt
+            requirements.txt
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          node-version: '26'
+          cache: npm
+      - run: python -m pip install -r requirements-dev.txt -r requirements-linux-desktop.txt -r requirements-quality.txt
       - run: npm ci
-      - run: npm run check:ui
-      - run: npm run check:assets
-      - run: npm run test:dom
+      - run: npx --no-install playwright install --with-deps chromium
+      - run: sudo apt-get install -y xvfb xauth libegl1 libxcb-cursor0
+      - run: ./scripts/quality-gate.sh full
+      - name: Require visual approval for candidates
+        if: inputs.candidate
+        run: python scripts/verify_visual_baseline.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wisea-linux-${{ github.sha }}
+          path: |
+            .test-artifacts/wisea/**/*.log
+            .test-artifacts/wisea/**/report.json
+            .test-artifacts/wisea/**/pytest.xml
+            .test-artifacts/wisea/**/coverage.xml
+            .test-artifacts/wisea/**/playwright.json
+            .test-artifacts/wisea/**/benchmark-api.json
+            .test-artifacts/wisea/**/browser-artifacts/**
+            .test-artifacts/wisea/**/screenshots/**
+            test-results/**/*.png
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-source:
+    name: Windows source and API tests
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      DEMO_MODE: 'true'
+      OLLAMA_URL: 'http://127.0.0.1:9'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+          cache: pip
+          cache-dependency-path: |
+            requirements-dev.txt
+            requirements.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force wisea-windows | Out-Null
+          python -m pytest -q -o faulthandler_timeout=35 --junitxml=wisea-windows/pytest.xml *> wisea-windows/pytest.log
+          $status = $LASTEXITCODE
+          Get-Content wisea-windows/pytest.log -Tail 18
+          @{source_sha=$env:GITHUB_SHA; exit_code=$status} | ConvertTo-Json | Set-Content wisea-windows/report.json
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wisea-windows-${{ github.sha }}
+          path: wisea-windows/
+          if-no-files-found: warn
+
+  linux-candidate:
+    needs: [quality, windows-source]
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate
+    uses: ./.github/workflows/arch-package.yml
+    with:
+      source_sha: ${{ github.sha }}
+
+  windows-candidate:
+    needs: [quality, windows-source]
+    if: github.event_name == 'workflow_dispatch' && inputs.candidate
+    uses: ./.github/workflows/windows-candidate.yml
+    with:
+      source_sha: ${{ github.sha }}
