@@ -7,6 +7,23 @@ def test_doctor_checks_actual_search_and_isolated_project():
         assert doctor.workspace_test()
 
 
+def test_doctor_search_uses_canonical_name_for_its_temporary_directory(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    canonical = tmp_path / 'canonical'
+    alias = tmp_path / 'alias'
+    canonical.mkdir()
+    alias.mkdir()
+
+    class NoncanonicalPath(type(Path())):
+        def resolve(self, strict=False):
+            return canonical
+
+    monkeypatch.setattr(doctor, 'Path', lambda _: NoncanonicalPath(alias))
+    assert doctor.filesystem_test()
+    assert not (alias / 'doctor-sample.txt').exists()
+
+
 def test_doctor_missing_components_keep_manual_checks_unverified(monkeypatch):
     def no_engine(*args):
         raise doctor.httpx.ConnectError('private address')

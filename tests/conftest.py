@@ -6,6 +6,7 @@ workspace ACL instead. Production temporary-audio permissions are unchanged.
 """
 from pathlib import Path
 import shutil
+import stat
 import uuid
 
 import os
@@ -49,6 +50,14 @@ def offline_desktop_planner(monkeypatch):
     monkeypatch.setattr(llm_planner, 'choose', unavailable)
 
 
+def _remove_readonly_file(operation, path, exception_info):
+    error = exception_info[1]
+    if os.name != 'nt' or operation != os.unlink or not isinstance(error, PermissionError):
+        raise error
+    os.chmod(path, stat.S_IWRITE)
+    operation(path)
+
+
 @pytest.fixture
 def tmp_path():
     workspace = Path(__file__).resolve().parents[1]
@@ -61,4 +70,4 @@ def tmp_path():
     finally:
         # Both paths are server-generated; verify before recursive cleanup.
         if generated.resolve().parent == scratch.resolve() and generated.name.isalnum():
-            shutil.rmtree(generated)
+            shutil.rmtree(generated, onerror=_remove_readonly_file)

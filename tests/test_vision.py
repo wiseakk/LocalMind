@@ -1,3 +1,4 @@
+import sys
 import time
 
 import pytest
@@ -8,11 +9,15 @@ from localmind.conversations import Conversation, ConversationStore
 from localmind.vision import CaptureError, consume_snapshot
 
 
-def test_screen_file_consumed_and_foreign_path_untouched(tmp_path):
+@pytest.mark.skipif(sys.platform != 'linux', reason='Hyprland portal consumes files via Linux dir_fd and UID')
+def test_screen_file_consumed(tmp_path):
     screen = tmp_path / 'xdph_screenshot_abc.png'
     screen.write_bytes(b'fixture')
     assert consume_snapshot(screen.as_uri(), tmp_path, time.time()) == b'fixture'
     assert not screen.exists()
+
+
+def test_foreign_screen_path_untouched(tmp_path):
     other = tmp_path / 'personal.png'
     other.write_bytes(b'untouched')
     with pytest.raises(CaptureError):

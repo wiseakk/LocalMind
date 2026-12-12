@@ -2,6 +2,7 @@
 import base64
 import io
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -154,8 +155,11 @@ def test_candidate_interpreters_use_private_runtime_or_declared_dev_python():
     from localmind.paths import python_runtime
     for voice_id in ('silero-v5_6-ru', 'chatterbox-v3-ru'):
         executable = speech_worker.interpreter(voice_id)
-        assert executable == python_runtime() or executable.is_relative_to(speech_worker.ROOT / '.voice-envs')
-        assert executable.name in ('python.exe', 'python')
+        name, _ = speech_worker.CANDIDATES[voice_id]
+        legacy_suffix = 'Scripts/python.exe' if os.name == 'nt' else 'bin/python'
+        legacy = speech_worker.ROOT / '.voice-envs' / name / legacy_suffix
+        assert executable in (python_runtime(), legacy)
+        assert executable.is_file()
 
 
 @pytest.mark.parametrize('selection', ['silero-v5_6-ru', 'chatterbox-v3-ru'])

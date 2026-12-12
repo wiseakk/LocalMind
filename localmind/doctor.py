@@ -43,7 +43,7 @@ def attempt(label, probe, help_text):
 def filesystem_test():
     from .file_access import FileAccess
     with TemporaryDirectory(prefix='localmind-doctor-') as directory:
-        root = Path(directory)
+        root = Path(directory).resolve(strict=True)
         (root / 'doctor-sample.txt').write_text('Проверка поиска LocalMind', encoding='utf-8')
         access = FileAccess(lambda: root, persistence=root / 'policy.json')
         access.set_folder_permission(True, access.folder_info()['fingerprint'])
