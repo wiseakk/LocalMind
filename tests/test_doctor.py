@@ -24,6 +24,23 @@ def test_doctor_search_uses_canonical_name_for_its_temporary_directory(tmp_path,
     assert not (alias / 'doctor-sample.txt').exists()
 
 
+def test_windows_doctor_keeps_search_probe_outside_protected_appdata(tmp_path, monkeypatch):
+    import tempfile
+    from types import SimpleNamespace
+    from localmind import personal_permissions
+
+    protected = tmp_path / 'AppData'
+    profile = tmp_path / 'profile'
+    protected.mkdir()
+    profile.mkdir()
+    monkeypatch.setattr(doctor, 'sys', SimpleNamespace(platform='win32'))
+    monkeypatch.setattr(personal_permissions, 'known_folder', lambda name: profile)
+    monkeypatch.setattr(tempfile, 'tempdir', str(protected))
+    assert doctor.filesystem_test()
+    assert not list(profile.iterdir())
+    assert not list(protected.iterdir())
+
+
 def test_doctor_missing_components_keep_manual_checks_unverified(monkeypatch):
     def no_engine(*args):
         raise doctor.httpx.ConnectError('private address')

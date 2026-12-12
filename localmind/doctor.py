@@ -42,7 +42,11 @@ def attempt(label, probe, help_text):
 
 def filesystem_test():
     from .file_access import FileAccess
-    with TemporaryDirectory(prefix='localmind-doctor-') as directory:
+    from .personal_permissions import known_folder
+
+    # Windows normally puts temporary files under protected AppData.
+    parent = known_folder('profile') if sys.platform == 'win32' else None
+    with TemporaryDirectory(prefix='localmind-doctor-', dir=parent) as directory:
         root = Path(directory).resolve(strict=True)
         (root / 'doctor-sample.txt').write_text('Проверка поиска LocalMind', encoding='utf-8')
         access = FileAccess(lambda: root, persistence=root / 'policy.json')

@@ -44,7 +44,7 @@ jobs:
       - name: Install Qt X11 dependencies
         run: |
           sudo apt-get install -y xvfb xauth libegl1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
-            libxcb-keysyms1 libxcb-render-util0 libxcb-xkb1 libxkbcommon-x11-0
+            libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0
           plugin=$(python -c 'from PySide6.QtCore import QLibraryInfo; print(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))')
           missing=$(ldd "$plugin/platforms/libqxcb.so" | awk '/not found/')
           if [[ -n $missing ]]; then
