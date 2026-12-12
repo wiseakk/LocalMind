@@ -223,7 +223,9 @@ class Gate:
             if full and importlib.util.find_spec("pytest_cov"):
                 coverage_args = ["--cov=localmind", f"--cov-report=xml:{coverage}"]
             self.run("pytest", [python, "-m", "pytest", "-q", "-o", "faulthandler_timeout=35",
-                                f"--junitxml={junit}", *coverage_args, *(tests if only_tests else [])],
+                                f"--junitxml={junit}", *coverage_args,
+                                *(["-x"] if self.mode == "release" else []),
+                                *(tests if only_tests else [])],
                      self.pytest_timeout)
             if junit.exists():
                 self.report_data["pytest"] = junit_counts(junit)

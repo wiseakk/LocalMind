@@ -42,6 +42,11 @@ async function dialogFits(dialog,page) {
   expect(bounds.x).toBeGreaterThanOrEqual(0);
   expect(bounds.x+bounds.width).toBeLessThanOrEqual(viewport.width+1);
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  const clipped=await dialog.locator('h2, label, button').evaluateAll(nodes=>nodes
+    .filter(node=>node.getClientRects().length && node.clientWidth>0 &&
+      ['hidden','clip'].includes(getComputedStyle(node).overflowX) && node.scrollWidth>node.clientWidth+2)
+    .map(node=>node.id||node.textContent.trim()));
+  expect(clipped).toEqual([]);
 }
 
 test('mouse wheel brings the last settings button into reach after resize',async({page})=>{
@@ -95,3 +100,17 @@ for(const viewport of [{name:'wide',width:1440,height:1000},{name:'compact',widt
     });
   }
 }
+
+test('backend connection recovers in place and preserves the message draft',async({page})=>{
+  let available=false;
+  await page.route('**/api/info',route=>available?
+    route.fulfill({json:{server_instance:instance,demo:true,devices:[],voice:{}}}):route.abort());
+  await page.goto('/');
+  await expect(page.locator('#connectionWarning')).toBeVisible();
+  await page.locator('#message').fill('Незавершённое сообщение');
+  available=true;
+  await openRail(page,'settingsOpen');
+  await expect(page.locator('#connectionWarning')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#message')).toHaveValue('Незавершённое сообщение');
+});
