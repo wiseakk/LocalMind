@@ -73,6 +73,52 @@ jobs:
             Get-Content .test-artifacts/wisea-windows-build/desktop.log -Tail 30
             throw 'Installed Qt desktop smoke failed'
           }
+          # Exercise the installed launcher as a separate user entry point.
+          $originalLocalAppData = $env:LOCALAPPDATA
+          $originalAppData = $env:APPDATA
+          $env:LOCALMIND_DATA_DIR = Join-Path $env:RUNNER_TEMP 'LocalMindLauncherProfile'
+          $env:LOCALAPPDATA = Join-Path $env:LOCALMIND_DATA_DIR 'appdata'
+          $env:APPDATA = Join-Path $env:LOCALMIND_DATA_DIR 'roaming'
+          $env:DEMO_MODE = 'true'
+          $env:OLLAMA_URL = 'http://127.0.0.1:9'
+          $env:LOCALMIND_KEY = ''
+          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+          $listener.Start()
+          $env:LOCALMIND_PORT = [string]$listener.LocalEndpoint.Port
+          $listener.Stop()
+          $launcher = Start-Process -FilePath (Join-Path $destination 'LocalMind.exe') -PassThru
+          $ready = $false
+          for ($attempt=0; $attempt -lt 50; $attempt++) {
+            if ($launcher.HasExited) { throw 'Installed launcher exited during startup' }
+            try {
+              $info = Invoke-RestMethod -Uri "http://127.0.0.1:$env:LOCALMIND_PORT/api/info" -TimeoutSec 1
+              $ready = $info.demo -eq $true
+              if ($ready) { break }
+            } catch {
+              Start-Sleep -Milliseconds 200
+            }
+          }
+          if (!$ready) { throw 'Installed launcher did not start the local backend' }
+          $windowClosed = $false
+          for ($attempt=0; $attempt -lt 50; $attempt++) {
+            $children = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($launcher.Id) AND Name = 'pythonw.exe'"
+            foreach ($child in $children) {
+              $window = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
+              if ($window -and $window.MainWindowHandle -ne 0) {
+                $windowClosed = $window.CloseMainWindow()
+                if ($windowClosed) { break }
+              }
+            }
+            if ($windowClosed) { break }
+            Start-Sleep -Milliseconds 200
+          }
+          if (!$windowClosed -or !$launcher.WaitForExit(20000) -or $launcher.ExitCode -ne 0) {
+            throw 'Installed launcher did not exit after closing its window'
+          }
+          # Restore installer environment before verifying shortcut removal.
+          Remove-Item Env:LOCALMIND_DATA_DIR, Env:LOCALMIND_PORT, Env:OLLAMA_URL, Env:DEMO_MODE, Env:LOCALMIND_KEY -ErrorAction SilentlyContinue
+          $env:LOCALAPPDATA = $originalLocalAppData
+          $env:APPDATA = $originalAppData
           $uninstall = Start-Process -FilePath (Join-Path $destination 'unins000.exe') -ArgumentList @(
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           ) -PassThru -Wait
@@ -91,6 +137,8 @@ jobs:
           name: localmind-windows-x64-${{ inputs.source_sha }}
           path: |
             dist/*-Setup.exe
+            dist/build-provenance.json
+            dist/SHA256.txt
             .test-artifacts/wisea-windows-build/build.json
           if-no-files-found: error
           include-hidden-files: true

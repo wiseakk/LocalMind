@@ -13,6 +13,7 @@ packages=("$out/package/"*.pkg.tar.zst)
 mkdir "$out/install"
 bsdtar -xf "${packages[0]}" -C "$out/install"
 test -x "$out/install/usr/bin/localmind"
+sh -n "$out/install/usr/bin/localmind"
 desktop-file-validate "$out/install/usr/share/applications/localmind.desktop"
 "$python" scripts/quality_smoke.py installed "$out/installed" --source "$out/install/usr/lib/localmind"
 "$python" scripts/quality_smoke.py desktop "$out/installed" --source "$out/install/usr/lib/localmind"

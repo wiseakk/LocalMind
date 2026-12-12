@@ -50,14 +50,18 @@ def backend(source: Path, output: Path, env: dict[str, str]):
         try:
             yield process
         finally:
-            if process.poll() is None:
-                process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
-                try:
-                    process.wait(timeout=12)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-                    raise RuntimeError("Backend did not stop gracefully") from None
+            if process.poll() is not None:
+                raise RuntimeError(f"Backend stopped before shutdown was requested: {process.returncode}")
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+            try:
+                status = process.wait(timeout=12)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise RuntimeError("Backend did not stop gracefully") from None
+            expected_signal = 0xC000013A if os.name == "nt" else -signal.SIGINT
+            if status not in (0, expected_signal):
+                raise RuntimeError(f"Backend exited with {status} during shutdown")
 
 
 def wait_ready(client: httpx.Client, process: subprocess.Popen) -> None:
@@ -98,6 +102,7 @@ def run_server(kind: str, source: Path, output: Path) -> int:
     env = isolated_environment(output, kind)
     url = f"http://127.0.0.1:{env['LOCALMIND_PORT']}"
     start = time.monotonic()
+    result = 0
     with backend(source, output, env) as process, httpx.Client(
         base_url=url, trust_env=False, timeout=1,
     ) as client:
@@ -107,16 +112,17 @@ def run_server(kind: str, source: Path, output: Path) -> int:
             client.post("/api/setup/onboarding", json={"completed": True}).raise_for_status()
             client.post("/api/setup/tour", json={"completed": True}).raise_for_status()
             npm = shutil.which("npm") or "npm"
-            return subprocess.run([npm, "run", "test:ui", "--", "--update-snapshots=none"],
-                                  cwd=ROOT, env=env | {"LOCALMIND_TEST_URL": url,
-                                                       "LOCALMIND_QUALITY_OUTPUT": str(output)},
-                                  timeout=540, check=False).returncode
-        response = client.get("/")
-        response.raise_for_status()
-        if "<title>LocalMind</title>" not in response.text:
-            raise RuntimeError("Installed UI response was unexpected")
+            result = subprocess.run([npm, "run", "test:ui", "--", "--update-snapshots=none"],
+                                    cwd=ROOT, env=env | {"LOCALMIND_TEST_URL": url,
+                                                         "LOCALMIND_QUALITY_OUTPUT": str(output)},
+                                    check=False).returncode
+        else:
+            response = client.get("/")
+            response.raise_for_status()
+            if "<title>LocalMind</title>" not in response.text:
+                raise RuntimeError("Installed UI response was unexpected")
     require_closed(int(env["LOCALMIND_PORT"]))
-    return 0
+    return result
 
 
 def require_closed(port: int) -> None:
@@ -188,7 +194,9 @@ def main() -> int:
         command = [sys.executable, __file__, "desktop-child", str(output), "--source", str(source)]
         if sys.platform == "linux" and not (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")):
             command = ["xvfb-run", "-a", "-s", "-screen 0 1440x1000x24", *command]
-        return subprocess.run(command, cwd=source, env=env, timeout=60, check=False).returncode
+        # Gate owns the subprocess group. Standalone Windows smoke has no Xvfb wrapper.
+        deadline = 60 if os.name == "nt" else None
+        return subprocess.run(command, cwd=source, env=env, timeout=deadline, check=False).returncode
     return run_server(args.kind, source, output)
 
 

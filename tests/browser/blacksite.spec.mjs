@@ -176,5 +176,9 @@ for(const viewport of [{name:'desktop',width:1440,height:1000},{name:'mobile',wi
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await expect(page.locator('#skyPanel')).not.toBeVisible();
   const shot=await page.screenshot({fullPage:true});await testInfo.attach(`${viewport.name}-${zoom}-CSS-zoom-scene`,{body:shot,contentType:'image/png'});
-  await openRail(page,'#settingsOpen');await expect(page.locator('#settingsDialog')).toBeInViewport();await page.keyboard.press('Escape');
+  await openRail(page,'#settingsOpen');await expect(page.locator('#settingsDialog')).toBeInViewport();
+  await page.locator('#homeModelOpen').click();
+  await page.locator('#downloadsOpen').click();
+  await expect(page.locator('#downloadsDialog')).toBeInViewport();
+  await page.keyboard.press('Escape');await page.keyboard.press('Escape');
 });

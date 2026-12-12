@@ -46,6 +46,7 @@ jobs:
           pacman -Q localmind
           desktop-file-validate /usr/share/applications/localmind.desktop
           test -x /usr/bin/localmind
+          sh -n /usr/bin/localmind
           install -d -o builder -g builder /tmp/output/installed
           for kind in installed desktop; do
             runuser -u builder -- python /tmp/checkout/scripts/quality_smoke.py "$kind" \

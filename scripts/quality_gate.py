@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -131,6 +132,36 @@ def junit_counts(path: Path) -> dict[str, int]:
     return counts
 
 
+def run_bounded(command: list[str], cwd: Path, env: dict[str, str], stream, timeout: int) -> int:
+    scope = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+             if os.name == "nt" else {"start_new_session": True})
+    with subprocess.Popen(command, cwd=cwd, env=env, stdout=stream, stderr=subprocess.STDOUT,
+                          stdin=subprocess.DEVNULL, **scope) as child:
+        try:
+            return child.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":
+                try:
+                    child.send_signal(signal.CTRL_BREAK_EVENT)
+                    child.wait(timeout=3)
+                except (OSError, subprocess.TimeoutExpired):
+                    child.kill()
+            else:
+                try:
+                    os.killpg(child.pid, signal.SIGINT)
+                    child.wait(timeout=3)
+                except (ProcessLookupError, subprocess.TimeoutExpired):
+                    pass
+                # A child such as npm can exit earlier than its browser processes.
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            child.wait()
+            stream.write(f"\nTimed out after {timeout} seconds\n".encode())
+            return 124
+
+
 class Gate:
     def __init__(self, mode: str, pytest_timeout: int = 180):
         self.mode = mode
@@ -161,11 +192,7 @@ class Gate:
         result = 1
         with log.open("wb", buffering=0) as stream:
             try:
-                result = subprocess.run(command, cwd=ROOT, env=self.env, stdout=stream,
-                                        stderr=subprocess.STDOUT, timeout=timeout, check=False).returncode
-            except subprocess.TimeoutExpired:
-                result = 124
-                stream.write(f"\nTimed out after {timeout} seconds\n".encode())
+                result = run_bounded(command, ROOT, self.env, stream, timeout)
             except OSError as exc:
                 stream.write(f"\n{exc}\n".encode(errors="replace"))
         self.steps[name] = {"exit_code": result, "seconds": round(time.monotonic() - started, 2),
