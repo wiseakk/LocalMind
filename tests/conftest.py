@@ -9,7 +9,11 @@ import shutil
 import uuid
 
 import os
-os.environ['LOCALMIND_DATA_DIR'] = str(Path(__file__).resolve().parents[1] / '.test-artifacts' / 'user-data')
+TEST_ARTIFACTS = Path(__file__).resolve().parents[1] / '.test-artifacts'
+gate_profile = os.environ.get('LOCALMIND_TEST_DATA_DIR')
+if gate_profile and not Path(gate_profile).resolve().is_relative_to(TEST_ARTIFACTS.resolve()):
+    raise ValueError('Gate pytest profile must be inside .test-artifacts')
+os.environ['LOCALMIND_DATA_DIR'] = gate_profile or str(TEST_ARTIFACTS / 'user-data')
 
 import pytest
 

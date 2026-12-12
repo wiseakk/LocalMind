@@ -1,0 +1,3 @@
+# Additional developer-only dependencies for full and release.
+ruff>=0.14,<1
+pytest-cov>=7,<8

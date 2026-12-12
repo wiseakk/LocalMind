@@ -310,10 +310,10 @@ def test_rules_mode_scopes_and_app_grants_persist_across_process_restart(tmp_pat
     policy.set_app_permission(['fixture-app', 'image:fixture|digest'], 'launch', True)
     script = (
         'import json,sys; from localmind.personal_permissions import PersonalMode; '
-        'p=PersonalMode(sys.argv[1],user_identity=lambda:"fixture-sid"); '
+        'p=PersonalMode(sys.argv[1],user_identity=lambda:"fixture-sid",root_provider=lambda:[sys.argv[2]]); '
         'print(json.dumps(p.public(),ensure_ascii=True))'
     )
-    process = subprocess.run([sys.executable, '-c', script, str(state)],
+    process = subprocess.run([sys.executable, '-c', script, str(state), str(root)],
         cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=20)
     assert process.returncode == 0, process.stderr
     loaded = json.loads(process.stdout)
@@ -380,7 +380,7 @@ def test_audit_write_failure_reports_persisted_policy_and_visible_warning(tmp_pa
     assert result['mode'] == 'full_user' and result['audit_warning']
     assert result['revision'] != previous and result['error'] is None
     assert result['access_log'][-1]['decision'] == 'applied'
-    loaded = PersonalMode(state)
+    loaded = PersonalMode(state, root_provider=lambda: [str(root)])
     assert loaded.public()['mode'] == 'full_user' and loaded.public()['operations'] == ['read', 'search']
     assert loaded.enabled() and loaded.public()['error'] is None
 

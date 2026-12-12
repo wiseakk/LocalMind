@@ -6,7 +6,7 @@ from pathlib import Path
 import tarfile
 
 
-def verify(package: Path, source: Path) -> None:
+def verify(package: Path, source: Path, revision: str | None = None) -> None:
     root = "usr/lib/localmind"
     payload = {
         f"{root}/{path.relative_to(source).as_posix()}": path
@@ -27,7 +27,8 @@ def verify(package: Path, source: Path) -> None:
         "usr/share/icons/hicolor/256x256/apps/localmind.png": source / "static/assets/localmind.png",
         "usr/share/licenses/localmind/LICENSE": source / "LICENSE",
     })
-    metadata = {".PKGINFO", ".BUILDINFO", ".MTREE"}
+    build_info = "usr/share/doc/localmind/build-info"
+    metadata = {".PKGINFO", ".BUILDINFO", ".MTREE", build_info}
     seen = set()
     with tarfile.open(package, "r:zst") as archive:
         for member in archive:
@@ -35,7 +36,7 @@ def verify(package: Path, source: Path) -> None:
             parts = Path(name).parts
             if not parts or Path(name).is_absolute() or ".." in parts:
                 raise ValueError(f"Unsafe archive path: {name}")
-            if member.isdir() and any(path.startswith(name + "/") for path in payload):
+            if member.isdir() and any(path.startswith(name + "/") for path in payload.keys() | metadata):
                 continue
             if not member.isfile() or name in seen or name not in payload.keys() | metadata:
                 raise ValueError(f"Unexpected package member: {name}")
@@ -45,6 +46,12 @@ def verify(package: Path, source: Path) -> None:
                     fields = entry.read().decode().splitlines()
                     if not {"builddir = /tmp/localmind-build", "startdir = /tmp/localmind-source"}.issubset(fields):
                         raise ValueError("Expected anonymous build and source directories in .BUILDINFO")
+                if name == build_info:
+                    fields = dict(line.split("=", 1) for line in entry.read().decode().splitlines())
+                    if not fields.get("version") or not fields.get("source_revision"):
+                        raise ValueError("Missing version or revision in package build-info")
+                    if revision is not None and fields["source_revision"] != revision:
+                        raise ValueError("Wrong source revision in package build-info")
                 if name in payload and hashlib.file_digest(entry, "sha256").digest() != hashlib.sha256(
                     payload[name].read_bytes()
                 ).digest():
@@ -59,5 +66,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
     parser.add_argument("--source", type=Path, default=Path.cwd())
+    parser.add_argument("--revision")
     args = parser.parse_args()
-    verify(args.package, args.source)
+    verify(args.package, args.source, args.revision)
