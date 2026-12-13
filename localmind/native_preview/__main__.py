@@ -14,6 +14,8 @@ from .controller import ChatController
 def create_engine(controller):
     QQuickStyle.setStyle("Fusion")
     engine = QQmlApplicationEngine()
+    # Tear down bindings while their Python controller is still alive.
+    QGuiApplication.instance().aboutToQuit.connect(engine.deleteLater)
     engine.setInitialProperties({"chat": controller})
     engine.load(QUrl.fromLocalFile(str(Path(__file__).with_name("Main.qml"))))
     return engine

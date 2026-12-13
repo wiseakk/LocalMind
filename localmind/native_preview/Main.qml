@@ -19,7 +19,7 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: 480
     visible: true
-    title: "LocalMind 2.0 — Native Preview"
+    title: "LocalMind 2.0 — Native Preview 0.2"
     color: "#10141d"
     font.family: "Inter"
     font.pixelSize: 15
@@ -52,6 +52,33 @@ ApplicationWindow {
             border.width: action.visualFocus ? 2 : 1
             border.color: action.visualFocus ? "#71aeff" : window.border
         }
+    }
+
+    Dialog {
+        id: confirmDelete
+        objectName: "confirmDelete"
+        anchors.centerIn: parent
+        width: Math.min(380, window.width - 32)
+        modal: true
+        title: "Удалить диалог?"
+        contentItem: Label {
+            text: "Все сообщения этого диалога будут удалены из локальной истории."
+            wrapMode: Text.WordWrap
+        }
+        background: Rectangle { color: window.surface; radius: 12 }
+        footer: DialogButtonBox {
+            background: Rectangle { color: window.surface; radius: 12 }
+            ActionButton {
+                text: "Отмена"
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            ActionButton {
+                text: "Удалить"
+                objectName: "confirmButton"
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+        }
+        onAccepted: window.chat.deleteChat(true)
     }
 
     Rectangle {
@@ -87,7 +114,7 @@ ApplicationWindow {
                     color: window.ink
                 }
                 Label {
-                    text: "2.0  /  Native Preview"
+                    text: "2.0  /  Native Preview 0.2"
                     font.pixelSize: 12
                     color: window.muted
                 }
@@ -107,7 +134,7 @@ ApplicationWindow {
                     model: window.chat.models
                     currentIndex: window.chat.selectedIndex
                     displayText: count ? currentText : "Выберите модель Ollama"
-                    enabled: !window.chat.busy && !window.chat.loading && count > 0
+                    enabled: window.chat.canSend
                     onActivated: index => window.chat.selectModel(index)
 
                     background: Rectangle {
@@ -121,7 +148,7 @@ ApplicationWindow {
                 ActionButton {
                     text: "Обновить"
                     Accessible.name: "Обновить список моделей"
-                    enabled: !window.chat.loading && !window.chat.busy
+                    enabled: !window.chat.loading && !window.chat.busy && !window.chat.storing
                     onClicked: window.chat.refreshModels()
                 }
             }
@@ -135,6 +162,65 @@ ApplicationWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(parent.width - 2 * window.gutter, 820)
         spacing: 12
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            spacing: 8
+            enabled: !window.chat.busy && !window.chat.storing && !window.chat.loading
+
+            ComboBox {
+                id: chatPicker
+                objectName: "chatPicker"
+                Accessible.name: "Диалоги"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 60
+                Layout.preferredWidth: 100
+                implicitHeight: 40
+                model: window.chat.titles
+                currentIndex: window.chat.currentChat
+                displayText: count ? currentText : "Новый чат"
+                enabled: count > 0
+                onActivated: index => window.chat.switchChat(index)
+                contentItem: Label {
+                    leftPadding: 8
+                    rightPadding: 24
+                    verticalAlignment: Text.AlignVCenter
+                    text: chatPicker.displayText
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: window.ink
+                }
+                delegate: ItemDelegate {
+                    required property string modelData
+                    width: chatPicker.width
+                    contentItem: Label {
+                        text: modelData
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: window.ink
+                    }
+                }
+                background: Rectangle {
+                    radius: 9
+                    color: window.surface
+                    border.color: chatPicker.visualFocus ? window.accent : window.border
+                }
+            }
+
+            ActionButton {
+                objectName: "newChat"
+                text: window.width < 460 ? "+" : "Новый чат"
+                Accessible.name: "Создать диалог"
+                onClicked: window.chat.createChat()
+            }
+            ActionButton {
+                objectName: "deleteChat"
+                text: "Удалить"
+                enabled: window.chat.currentChat >= 0
+                onClicked: confirmDelete.open()
+            }
+        }
 
         Item {
             Layout.fillWidth: true
@@ -289,6 +375,15 @@ ApplicationWindow {
 
                 Connections {
                     target: window.chat
+                    function onRestorePrompt(prompt) {
+                        if (composer.text.length === 0)
+                            composer.text = prompt
+                    }
+                    function onSessionOpened() {
+                        composer.clear()
+                        messages.followLatest = true
+                        messages.positionViewAtEnd()
+                    }
                     function onMessageSent() {
                         messages.followLatest = true
                         messages.positionViewAtEnd()

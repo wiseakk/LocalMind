@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Lock
 
 import httpx
-from .generation import GenerationSettings
+from .generation import GenerationSettings, ollama_client_options
 from .paths import PRIVATE, atomic_json, ordinary_tree
 from .settings import ROOT, settings
 
@@ -63,7 +63,8 @@ def local_model(item):
 
 def ollama_json(method, endpoint, body=None, timeout=4):
     from .agent import _local_ollama_url
-    with httpx.Client(timeout=httpx.Timeout(timeout, connect=3), trust_env=False, follow_redirects=False) as client:
+    with httpx.Client(timeout=httpx.Timeout(timeout, connect=3), trust_env=False, follow_redirects=False,
+                      **ollama_client_options()) as client:
         deadline, content = time.monotonic() + timeout, bytearray()
         with client.stream(method, _local_ollama_url() + '/api/' + endpoint, json=body) as response:
             response.raise_for_status()

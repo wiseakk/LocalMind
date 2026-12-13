@@ -24,7 +24,10 @@ from .devices import DeviceError, set_light
 from .settings import DEVICES, settings
 from .results import ActionResult, refused, output_channels, file_output
 from .apps import catalog, _launch_guard, AppError
-from .generation import GenerationSettings, defaults, effective_generation, text_delta, json_answer_prefix, check_cancelled, cancellation
+from .generation import (
+    GenerationSettings, defaults, effective_generation, text_delta, json_answer_prefix,
+    check_cancelled, cancellation, ollama_client_options,
+)
 from .intents import parse_app_intent, action_clause, command_negated
 from .windows_state import launch_coordinator
 from .capabilities import registry
@@ -546,7 +549,8 @@ def ollama_chat(messages: list, tools: list, *, response_format: dict | None = N
     from .model_memory import memory
     from .model_manager import LocalModelUnavailable
     read_timeout = 45 if response_format and 'claims' in response_format.get('properties', {}) else 30
-    with _inference_slot(), memory.using(config.model), httpx.Client(timeout=httpx.Timeout(read_timeout, connect=3), trust_env=False) as client:
+    with _inference_slot(), memory.using(config.model), httpx.Client(
+            timeout=httpx.Timeout(read_timeout, connect=3), trust_env=False, **ollama_client_options()) as client:
         tags = client.get(f'{base_url}/api/tags')
         tags.raise_for_status()
         installed = next((m for m in tags.json().get('models', []) if m.get('name') == config.model), None)
@@ -655,6 +659,7 @@ class PreparedReply:
     visual_question: str | None = None
     context_budget: object = None
     workspace: object = None
+    budget_full_history: bool = False
 
 
 def _confirmed_file_read(result):
@@ -1081,8 +1086,13 @@ def budget_messages(messages, evidence_start, config, image_count=0, query=''):
     history = [dict(m) for m in messages[1:evidence_start]]
     sources = [dict(m) for m in messages[evidence_start:-1]]
     dropped, shortened = 0, 0
-    while history and fixed + sum(map(cost, sources + history)) > budget:
-        history.pop(0); dropped += 1
+    remaining = budget - fixed - sum(map(cost, sources))
+    for index in range(len(history) - 1, -1, -1):
+        remaining -= cost(history[index])
+        if remaining < 0:
+            dropped = index + 1
+            history = history[dropped:]
+            break
     if sources and fixed + sum(map(cost, sources)) > budget:
         allowance = (budget - fixed) // len(sources)
         if allowance < 180:
@@ -1158,9 +1168,11 @@ def _dialogue_answer(prepared: PreparedReply) -> str:
                          'Чтение уже подтверждено; не выдумывай отказ доступа. '
                          'Отвечай на вопрос по этому тексту; если ответа в нём нет, так и скажи.')
     messages = [{'role': 'system', 'content': instructions}]
-    for message in prepared.history[-8:]:
+    history = prepared.history if prepared.budget_full_history else prepared.history[-8:]
+    for message in history:
         if isinstance(message, dict) and message.get('role') in ('user', 'assistant') and isinstance(message.get('content'), str):
-            messages.append({'role': message['role'], 'content': message['content'][:2000]})
+            content = message['content'] if prepared.budget_full_history else message['content'][:2000]
+            messages.append({'role': message['role'], 'content': content})
     evidence_start = len(messages)
     if prepared.retrieval_facts:
         # Keep relevant source text, not hashes, paths and raw service status.

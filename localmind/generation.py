@@ -37,6 +37,12 @@ cancellation = ContextVar('cancellation', default=None)
 turn_deadline = ContextVar('turn_deadline', default=None)
 
 
+def ollama_client_options():
+    """Allow a request owner to interrupt a blocking read before the first byte."""
+    hook = getattr(cancellation.get(), 'on_request', None)
+    return {'event_hooks': {'request': [hook]}} if hook else {}
+
+
 def check_cancelled():
     event = cancellation.get()
     if event is not None and event.is_set():

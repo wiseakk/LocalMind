@@ -1,6 +1,7 @@
 """In-process text chat adapter to the existing LocalMind core."""
 
-from threading import Event
+import socket
+from threading import Event, Lock
 from time import monotonic
 
 from localmind.agent import PreparedReply, complete_reply
@@ -10,6 +11,40 @@ from localmind.model_manager import manager
 
 class ChatError(Exception):
     """An error that can be shown to the user."""
+
+
+class RequestStop(Event):
+    """Interrupt the dedicated loopback connection even during a cold load."""
+
+    def __init__(self):
+        super().__init__()
+        self._lock = Lock()
+        self._socket = None
+
+    def on_request(self, request):
+        if self.is_set():
+            raise InterruptedError("Cancelled")
+        request.extensions["trace"] = self._trace
+
+    def _trace(self, name, info):
+        if name == "connection.connect_tcp.complete":
+            with self._lock:
+                self._socket = info["return_value"].get_extra_info("socket")
+                if self.is_set():
+                    self._interrupt()
+
+    def _interrupt(self):
+        if self._socket is not None:
+            try:
+                # The worker owns close(). shutdown wakes a thread blocked in recv().
+                self._socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # The response may already have closed the socket.
+
+    def set(self):
+        with self._lock:
+            super().set()
+            self._interrupt()
 
 
 class CoreChat:
@@ -30,6 +65,7 @@ class CoreChat:
             started=monotonic(),
             initial={"action_results": []},
             dialogue=True,
+            budget_full_history=True,
             generation=GenerationSettings(**(manager.generation(model) or {"model": model})),
             on_delta=on_delta,
         )
