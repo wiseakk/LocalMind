@@ -50,7 +50,10 @@ jobs:
           sh -n /usr/bin/localmind
           install -d -o builder -g builder /tmp/output/installed
           for kind in installed desktop; do
-            runuser -u builder -- python /tmp/checkout/scripts/quality_smoke.py "$kind" \
+            # Xvfb has no GPU in this container. Do not initialize the NVIDIA EGL
+            # vendor pulled in by the installed package's dependency chain.
+            runuser -u builder -- env __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+              python /tmp/checkout/scripts/quality_smoke.py "$kind" \
               /tmp/output/installed --source /usr/lib/localmind >> /tmp/output/install.log 2>&1 || {
                 tail -30 /tmp/output/install.log
                 exit 1
