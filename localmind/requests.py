@@ -1,14 +1,16 @@
 """Bounded in-process request idempotency; workers outlive HTTP disconnects.
 
-IDs are held for five minutes after completion, never evicted while executing.
-This is intentionally not crash-persistent exactly-once delivery: a browser must
-never automatically retry a request after restarting the server.
+Results are replayable for five minutes after completion and never evicted
+while executing. Expired IDs stay reserved for the lifetime of the store. A
+browser must not automatically retry a request after restarting the server.
 """
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from threading import Lock, Condition, Event
+import sqlite3
 import time
 import uuid
+from weakref import finalize
 from .generation import cancellation, turn_deadline
 
 
@@ -30,6 +32,7 @@ class RequestEntry:
     delta_chars: int = 0
     changed: Condition = field(default_factory=Condition)
     cancelled: Event = field(default_factory=Event)
+    committing: bool = False  # Guarded by RequestStore._lock, like finished.
 
     def publish(self, delta):
         with self.changed:
@@ -61,12 +64,38 @@ class RequestStore:
             raise ValueError('Request store limits must be positive')
         self.capacity, self.workers, self.ttl = capacity, workers, ttl
         self._entries: dict[str, RequestEntry] = {}
-        # Bounded retired IDs are never silently reusable during this process.
-        # Once full, admission fails closed until a server restart/new instance.
-        self._retired: set[str] = set()
+        # Keep only IDs (not their payloads) in a private temporary SQLite index.
+        # It belongs to this store, not to an executor/ASGI lifespan.
+        self._retired: sqlite3.Connection | None = None
         self._lock = Lock()
         self._pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix='localmind-chat')
         self._closing = False
+
+    def _retire_expired(self, now):
+        # Caller holds _lock for storage operations and admission.
+        expired = [key for key, entry in self._entries.items()
+                   if entry.finished is not None and now - entry.finished >= self.ttl]
+        if not expired:
+            return
+        if self._retired is None:
+            # Empty filename requests SQLite's own private, auto-deleted temp
+            # database. This avoids named temp file locking issues on Windows.
+            db = sqlite3.connect('', check_same_thread=False)
+            try:
+                db.execute('PRAGMA temp_store=FILE')
+                db.execute('PRAGMA cache_size=-256')
+                db.execute('CREATE TABLE retired (id TEXT PRIMARY KEY) WITHOUT ROWID')
+            except BaseException:
+                db.close()
+                raise
+            self._retired = db
+            finalize(self, db.close)
+        with self._retired:
+            self._retired.executemany('INSERT OR IGNORE INTO retired VALUES (?)', ((key,) for key in expired))
+        # Commit before releasing any in-memory identities: if storage fails,
+        # later calls can retry retirement without ever re-executing an old ID.
+        for key in expired:
+            del self._entries[key]
 
     def begin(self, request_id: str | None, fingerprint: str, prepare, complete, *, admit=None) -> RequestEntry:
         key = request_id or uuid.uuid4().hex
@@ -74,18 +103,18 @@ class RequestStore:
             if self._closing:
                 raise RequestBusy('LocalMind завершает работу. Новый запрос недоступен.')
             now = time.monotonic()
-            expired = {k for k, v in self._entries.items() if v.finished is not None and now - v.finished >= self.ttl}
-            if len(self._retired | expired) > 8192:
-                raise RequestBusy('Лимит идентификаторов исчерпан. Перезапусти сервер и отправь новый запрос.')
-            self._retired.update(expired)
-            self._entries = {k: v for k, v in self._entries.items()
-                             if v.finished is None or now - v.finished < self.ttl}
-            if key in self._entries:
-                entry = self._entries[key]
+            entry = self._entries.get(key)
+            if entry is not None and (entry.finished is None or now - entry.finished < self.ttl):
                 if entry.fingerprint != fingerprint:
                     raise RequestConflict('Этот идентификатор уже использован для другого запроса.')
                 return entry
-            if key in self._retired:
+            try:
+                self._retire_expired(now)
+                retired = self._retired is not None and self._retired.execute(
+                    'SELECT 1 FROM retired WHERE id = ?', (key,)).fetchone() is not None
+            except sqlite3.Error as exc:
+                raise RequestBusy('Журнал идентификаторов временно недоступен. Новый запрос не запущен.') from exc
+            if retired:
                 raise RequestConflict('Срок запроса истёк. Проверь результат вручную и отправь новый запрос с новым ID.')
             if len(self._entries) >= self.capacity:
                 # Never evict an unexpired ID: a delayed retry must not execute twice.
@@ -120,7 +149,12 @@ class RequestStore:
                 final['commentary_error'] = 'Не удалось сформировать комментарий. Результат проверки сохранён.'
                 if not final.get('action_results') and final.get('engine') == 'pending':
                     final.update(answer='Не удалось сформировать ответ локальной модели.', engine='offline-error')
-            if entry.cancelled.is_set():
+            # Cancellation and the handoff to persistence have one arbiter.
+            # Do not keep the lock during disk writes or Future callbacks.
+            with self._lock:
+                entry.committing = True
+                cancelled = entry.cancelled.is_set()
+            if cancelled:
                 final['cancelled'] = True
                 if not final.get('action_results'):
                     final.update(answer='Ответ прерван.', engine='cancelled')
@@ -139,6 +173,8 @@ class RequestStore:
                 finish(final)
             entry.final.set_result(final)
         except Exception as exc:
+            with self._lock:
+                entry.committing = True
             if not entry.initial.done():
                 entry.initial.set_exception(exc)
             entry.final.set_exception(exc)
@@ -157,7 +193,7 @@ class RequestStore:
     def cancel(self, request_id):
         with self._lock:
             entry = self._entries.get(request_id)
-            if entry is None or entry.finished is not None:
+            if entry is None or entry.committing or entry.finished is not None:
                 return False
             entry.cancelled.set()
             return True
@@ -176,7 +212,7 @@ class RequestStore:
         with self._lock:
             self._closing = True
             for entry in self._entries.values():
-                if entry.finished is None:
+                if not entry.committing and entry.finished is None:
                     entry.cancelled.set()
                     with entry.changed:
                         entry.changed.notify_all()
